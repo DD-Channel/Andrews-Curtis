@@ -5,6 +5,10 @@ Experimental search code for the Discovery Track.  The code under
 semantics; solvers call it through a small adapter and verify every emitted
 path before writing it.
 
+The literature survey and engineering comparison of BFS, substitution search,
+RL-guided beam search, learned portals, and ATP methods is maintained in
+[`SEARCH_METHODS.md`](SEARCH_METHODS.md).
+
 ## Python quick-coverage solver
 
 Run from the repository root:
