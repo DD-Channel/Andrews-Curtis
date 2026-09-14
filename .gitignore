@@ -1,6 +1,7 @@
 # Track only the public competition tree and root documentation.
 /*
 !/.gitignore
+!/.gitmodules
 !/LICENSE
 !/README.md
 !/competition/
