@@ -285,19 +285,27 @@ fn signature(n: &BeamNode) -> (usize, usize, [[i16; 2]; 2], [u8; 4]) {
     )
 }
 
+fn stable_node_cmp(a: &BeamNode, b: &BeamNode) -> std::cmp::Ordering {
+    (a.state.total_len(), a.state.max_word_len(), a.path.len())
+        .cmp(&(b.state.total_len(), b.state.max_word_len(), b.path.len()))
+        .then_with(|| a.state.cmp(&b.state))
+        .then_with(|| a.path.cmp(&b.path))
+        .then_with(|| a.recent.cmp(&b.recent))
+}
+
 fn select(mut candidates: Vec<BeamNode>, width: usize, seed: u64, depth: u16) -> Vec<BeamNode> {
     let mut best: HashMap<State, BeamNode> = HashMap::new();
     for n in candidates.drain(..) {
         let key = canonical_state(&n.state);
-        if best
-            .get(&key)
-            .is_none_or(|old| n.path.len() < old.path.len())
-        {
+        if best.get(&key).is_none_or(|old| {
+            (n.path.len(), &n.state, &n.path, n.recent)
+                < (old.path.len(), &old.state, &old.path, old.recent)
+        }) {
             best.insert(key, n);
         }
     }
     let mut pool: Vec<_> = best.into_values().collect();
-    pool.sort_by_key(|n| (n.state.total_len(), n.state.max_word_len(), n.path.len()));
+    pool.sort_by(stable_node_cmp);
     pool.truncate(width.saturating_mul(4));
     let q_len = width / 2;
     let q_novel = width / 4;
@@ -312,7 +320,11 @@ fn select(mut candidates: Vec<BeamNode>, width: usize, seed: u64, depth: u16) ->
         *sig_count.entry(signature(n)).or_insert(0usize) += 1;
     }
     let mut novelty = pool.clone();
-    novelty.sort_by_key(|n| (sig_count[&signature(n)], n.state.total_len(), n.path.len()));
+    novelty.sort_by(|a, b| {
+        sig_count[&signature(a)]
+            .cmp(&sig_count[&signature(b)])
+            .then_with(|| stable_node_cmp(a, b))
+    });
     for n in novelty {
         if chosen.len() >= q_len + q_novel {
             break;
@@ -325,7 +337,7 @@ fn select(mut candidates: Vec<BeamNode>, width: usize, seed: u64, depth: u16) ->
     random.sort_by(|(ia, a), (ib, b)| {
         let sa = -(a.state.total_len() as f64) + gumbel(seed, depth, *ia);
         let sb = -(b.state.total_len() as f64) + gumbel(seed, depth, *ib);
-        sb.total_cmp(&sa)
+        sb.total_cmp(&sa).then_with(|| stable_node_cmp(a, b))
     });
     for (_, n) in random {
         if chosen.len() >= width {
@@ -529,6 +541,38 @@ mod tests {
             assert_eq!(got, expected);
             assert_eq!(replay(s.clone(), &p), got);
         }
+    }
+
+    #[test]
+    fn beam_selection_is_independent_of_candidate_order() {
+        let candidates: Vec<_> = [
+            State::new(&[1, 2], &[2, 1]),
+            State::new(&[2, 1], &[1, 2]),
+            State::new(&[1, -2], &[2, 1]),
+            State::new(&[2, -1], &[1, 2]),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, state)| BeamNode {
+            state,
+            path: vec![index as u8],
+            recent: [u8::MAX; 4],
+        })
+        .collect();
+        let mut reversed = candidates.clone();
+        reversed.reverse();
+        let forward = select(candidates, 4, 17, 3);
+        let backward = select(reversed, 4, 17, 3);
+        assert_eq!(
+            forward
+                .iter()
+                .map(|node| (&node.state, &node.path))
+                .collect::<Vec<_>>(),
+            backward
+                .iter()
+                .map(|node| (&node.state, &node.path))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

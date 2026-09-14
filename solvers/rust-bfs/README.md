@@ -50,6 +50,7 @@ solvers/rust-bfs/target/release/acc-bfs \
   --manifest competition/tools/verifier/data/manifest.json \
   --algorithm hybrid-beam --preset coverage-100 \
   --id ac-00001 --id ac-00002 \
+  --jobs 8 \
   --checkpoint-dir runs/hybrid-checkpoints \
   --jsonl runs/hybrid-coverage.jsonl \
   --emit-sac --output runs/submissions/hybrid-coverage.txt
@@ -60,6 +61,16 @@ that order and stops each challenge at its first solution. For smaller tests
 omit the preset and use `--beam-width`, `--macro-depth`,
 `--max-word-length`, `--restarts`, `--seed`, and `--target-ball-depth`.
 `--shorten-window` accepts 6 through 12 (values are clamped to that range).
+
+`--jobs N` searches independent challenges concurrently (default `1`). Target
+balls are built once per distinct stage configuration and shared read-only by
+all workers. Certificates, JSONL rows, and diagnostics are buffered per
+challenge and emitted by the main thread in input order, so output remains
+ordered across worker counts. Seeded search tie-breaking is stable across
+worker counts under node/depth budgets; elapsed times and the exact stopping
+layer can differ when a wall-clock limit is active. Each concurrent challenge
+still owns its beam and visited map, so choose `N` according to the stage's
+measured peak memory.
 
 A checkpoint is written after every completed macro layer as versioned
 bincode inside zstd. `--resume` requires `--checkpoint-dir` and rejects any

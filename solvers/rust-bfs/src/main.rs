@@ -1,7 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use acc_bfs::hybrid::{HybridConfig, HybridOptions, build_target_ball, hybrid_beam_with_target};
@@ -14,7 +17,7 @@ struct Manifest {
     manifest_hash: String,
     challenges: Vec<Challenge>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Challenge {
     challenge_id: String,
     move_spec_version: String,
@@ -50,6 +53,7 @@ struct Args {
     checkpoint_dir: Option<PathBuf>,
     resume: bool,
     emit_sac: bool,
+    jobs: usize,
 }
 fn value(args: &[String], index: &mut usize, option: &str) -> String {
     *index += 1;
@@ -80,6 +84,7 @@ fn parse_args() -> Args {
         checkpoint_dir: None,
         resume: false,
         emit_sac: false,
+        jobs: 1,
     };
     let mut i = 1;
     while i < raw.len() {
@@ -123,6 +128,7 @@ fn parse_args() -> Args {
             }
             "--resume" => a.resume = true,
             "--emit-sac" => a.emit_sac = true,
+            "--jobs" => a.jobs = value(&raw, &mut i, "--jobs").parse().unwrap(),
             option => panic!("unknown option: {option}"),
         }
         i += 1;
@@ -138,6 +144,9 @@ fn parse_args() -> Args {
     }
     if a.resume && a.checkpoint_dir.is_none() {
         panic!("--resume requires --checkpoint-dir");
+    }
+    if a.jobs == 0 {
+        panic!("--jobs must be at least 1");
     }
     a
 }
@@ -181,9 +190,9 @@ fn stages(a: &Args) -> Vec<Stage> {
     }
 }
 #[derive(Serialize)]
-struct LogRow<'a> {
-    challenge_id: &'a str,
-    stage: &'a str,
+struct LogRow {
+    challenge_id: String,
+    stage: String,
     seed: u64,
     macro_depth: u16,
     expanded: u64,
@@ -191,27 +200,184 @@ struct LogRow<'a> {
     visited: usize,
     peak_total_length: usize,
     path_length: Option<usize>,
-    termination: &'a str,
+    termination: String,
     elapsed_seconds: f64,
+}
+
+struct ChallengeResult {
+    challenge_id: String,
+    path: Option<Vec<u8>>,
+    logs: Vec<LogRow>,
+    diagnostics: Vec<String>,
+}
+
+type TargetBall = HashMap<State, Vec<u8>>;
+
+fn solve_challenge(
+    challenge: &Challenge,
+    a: &Args,
+    manifest_hash: &str,
+    stages: &[Stage],
+    target_balls: &HashMap<(u8, usize), Arc<TargetBall>>,
+) -> Result<ChallengeResult, String> {
+    let id = &challenge.challenge_id;
+    if challenge.move_spec_version != "ac-r2-v1" {
+        return Err(format!("solver supports AC only: {id}"));
+    }
+    let initial = State::new(
+        &challenge.initial_relators[0],
+        &challenge.initial_relators[1],
+    );
+    let mut solved = None;
+    let mut logs = Vec::new();
+    let mut diagnostics = Vec::new();
+    if a.algorithm == "exact-bfs" {
+        let result = bidirectional_bfs(
+            initial.clone(),
+            &Limits {
+                max_depth: a.max_depth,
+                max_expanded: a.max_expanded,
+                max_total_length: a.max_total_length,
+                time_limit: a.time_limit.map(Duration::from_secs_f64),
+            },
+        );
+        diagnostics.push(format!(
+            "{id} reason={:?} length={} expanded={} generated={} visited={} elapsed={:.3}s",
+            result.reason,
+            result.path.as_ref().map_or(0, Vec::len),
+            result.expanded,
+            result.generated,
+            result.visited,
+            result.elapsed.as_secs_f64()
+        ));
+        if result.reason == StopReason::Solved {
+            solved = result.path;
+        }
+    } else {
+        'campaign: for stage in stages {
+            let ball = target_balls
+                .get(&(stage.target_depth, stage.max_word))
+                .ok_or_else(|| "missing prebuilt target ball".to_string())?;
+            for restart in 0..stage.restarts {
+                let seed = a.seed.wrapping_add(restart as u64);
+                let cfg = HybridConfig {
+                    beam_width: stage.beam,
+                    macro_depth: stage.depth,
+                    max_word_length: stage.max_word,
+                    seed,
+                    target_ball_depth: stage.target_depth,
+                    max_expanded: a.max_expanded,
+                    time_limit_millis: a.time_limit.map(|s| (s * 1000.0) as u64),
+                };
+                let checkpoint = a
+                    .checkpoint_dir
+                    .as_ref()
+                    .map(|d| d.join(format!("{id}-{}-{seed}.bin.zst", stage.name)));
+                let resume = a.resume && checkpoint.as_ref().is_some_and(|p| p.exists());
+                let result = hybrid_beam_with_target(
+                    initial.clone(),
+                    &HybridOptions {
+                        config: cfg,
+                        manifest_hash: manifest_hash.to_string(),
+                        challenge_id: id.clone(),
+                        checkpoint,
+                        resume,
+                    },
+                    ball,
+                )?;
+                logs.push(LogRow {
+                    challenge_id: id.clone(),
+                    stage: stage.name.to_string(),
+                    seed,
+                    macro_depth: result.macro_depth,
+                    expanded: result.expanded,
+                    generated: result.generated,
+                    visited: result.visited,
+                    peak_total_length: result.peak_total_length,
+                    path_length: result.path.as_ref().map(Vec::len),
+                    termination: result.reason.clone(),
+                    elapsed_seconds: result.elapsed.as_secs_f64(),
+                });
+                diagnostics.push(format!(
+                    "{id} stage={} seed={seed} reason={} length={} macro_depth={} expanded={} generated={} visited={} peak={} elapsed={:.3}s",
+                    stage.name,
+                    result.reason,
+                    result.path.as_ref().map_or(0, Vec::len),
+                    result.macro_depth,
+                    result.expanded,
+                    result.generated,
+                    result.visited,
+                    result.peak_total_length,
+                    result.elapsed.as_secs_f64()
+                ));
+                if let Some(path) = result.path {
+                    solved = Some(shorten_path(
+                        &initial,
+                        &path,
+                        a.shorten_window,
+                        a.max_total_length,
+                    ));
+                    break 'campaign;
+                }
+            }
+        }
+    }
+    if let Some(path) = &solved
+        && replay(initial.clone(), path) != State::new(&[1], &[2])
+    {
+        return Err(format!("internal replay failed for {id}"));
+    }
+    Ok(ChallengeResult {
+        challenge_id: id.clone(),
+        path: solved,
+        logs,
+        diagnostics,
+    })
+}
+
+fn emit_result(
+    result: ChallengeResult,
+    a: &Args,
+    output: &mut BufWriter<File>,
+    logs: &mut Option<BufWriter<File>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for diagnostic in result.diagnostics {
+        eprintln!("{diagnostic}");
+    }
+    if let Some(log) = logs {
+        for row in result.logs {
+            serde_json::to_writer(&mut *log, &row)?;
+            writeln!(log)?;
+        }
+        log.flush()?;
+    }
+    if let Some(path) = result.path {
+        let text = path
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(output, "{}: [{text}]", result.challenge_id)?;
+        if a.emit_sac {
+            let sac_id = result.challenge_id.replacen("ac-", "sac-", 1);
+            let mut sac = path;
+            sac.extend([16, 15]);
+            let text = sac.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+            writeln!(output, "{sac_id}: [{text}]")?;
+        }
+        output.flush()?;
+    }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a = parse_args();
     let manifest: Manifest = serde_json::from_reader(File::open(&a.manifest)?)?;
-    let mut output = BufWriter::new(File::create(&a.output)?);
-    writeln!(
-        output,
-        "# Internally replayed ac-r2-v1 paths; verify with the official Python verifier."
-    )?;
-    let mut logs = match &a.jsonl {
-        Some(p) => Some(BufWriter::new(
-            OpenOptions::new().create(true).append(true).open(p)?,
-        )),
-        None => None,
-    };
+    let stages = stages(&a);
     let mut processed = HashSet::new();
+    let mut challenges = Vec::new();
     for id in &a.ids {
-        if !processed.insert(id) {
+        if !processed.insert(id.clone()) {
             continue;
         }
         let challenge = manifest
@@ -219,133 +385,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .find(|c| &c.challenge_id == id)
             .ok_or_else(|| format!("unknown challenge: {id}"))?;
-        if challenge.move_spec_version != "ac-r2-v1" {
-            return Err(format!("solver supports AC only: {id}").into());
-        }
-        let initial = State::new(
-            &challenge.initial_relators[0],
-            &challenge.initial_relators[1],
-        );
-        let mut solved = None;
-        if a.algorithm == "exact-bfs" {
-            let result = bidirectional_bfs(
-                initial.clone(),
-                &Limits {
-                    max_depth: a.max_depth,
-                    max_expanded: a.max_expanded,
-                    max_total_length: a.max_total_length,
-                    time_limit: a.time_limit.map(Duration::from_secs_f64),
-                },
-            );
-            eprintln!(
-                "{id} reason={:?} length={} expanded={} generated={} visited={} elapsed={:.3}s",
-                result.reason,
-                result.path.as_ref().map_or(0, Vec::len),
-                result.expanded,
-                result.generated,
-                result.visited,
-                result.elapsed.as_secs_f64()
-            );
-            if result.reason == StopReason::Solved {
-                solved = result.path;
-            }
-        } else {
-            let mut target_balls = HashMap::new();
-            'campaign: for stage in stages(&a) {
-                let ball_key = (stage.target_depth, stage.max_word);
-                let ball = target_balls
-                    .entry(ball_key)
-                    .or_insert_with(|| build_target_ball(ball_key.0, ball_key.1));
-                for restart in 0..stage.restarts {
-                    let seed = a.seed.wrapping_add(restart as u64);
-                    let cfg = HybridConfig {
-                        beam_width: stage.beam,
-                        macro_depth: stage.depth,
-                        max_word_length: stage.max_word,
-                        seed,
-                        target_ball_depth: stage.target_depth,
-                        max_expanded: a.max_expanded,
-                        time_limit_millis: a.time_limit.map(|s| (s * 1000.0) as u64),
-                    };
-                    let checkpoint = a
-                        .checkpoint_dir
-                        .as_ref()
-                        .map(|d| d.join(format!("{id}-{}-{seed}.bin.zst", stage.name)));
-                    let resume = a.resume && checkpoint.as_ref().is_some_and(|p| p.exists());
-                    let result = hybrid_beam_with_target(
-                        initial.clone(),
-                        &HybridOptions {
-                            config: cfg,
-                            manifest_hash: manifest.manifest_hash.clone(),
-                            challenge_id: id.clone(),
-                            checkpoint,
-                            resume,
-                        },
-                        ball,
-                    )?;
-                    if let Some(log) = &mut logs {
-                        serde_json::to_writer(
-                            &mut *log,
-                            &LogRow {
-                                challenge_id: id,
-                                stage: stage.name,
-                                seed,
-                                macro_depth: result.macro_depth,
-                                expanded: result.expanded,
-                                generated: result.generated,
-                                visited: result.visited,
-                                peak_total_length: result.peak_total_length,
-                                path_length: result.path.as_ref().map(Vec::len),
-                                termination: &result.reason,
-                                elapsed_seconds: result.elapsed.as_secs_f64(),
-                            },
-                        )?;
-                        writeln!(log)?;
-                        log.flush()?;
-                    }
-                    eprintln!(
-                        "{id} stage={} seed={seed} reason={} length={} macro_depth={} expanded={} generated={} visited={} peak={} elapsed={:.3}s",
-                        stage.name,
-                        result.reason,
-                        result.path.as_ref().map_or(0, Vec::len),
-                        result.macro_depth,
-                        result.expanded,
-                        result.generated,
-                        result.visited,
-                        result.peak_total_length,
-                        result.elapsed.as_secs_f64()
-                    );
-                    if let Some(path) = result.path {
-                        solved = Some(shorten_path(
-                            &initial,
-                            &path,
-                            a.shorten_window,
-                            a.max_total_length,
-                        ));
-                        break 'campaign;
-                    }
-                }
-            }
-        }
-        if let Some(path) = solved {
-            if replay(initial.clone(), &path) != State::new(&[1], &[2]) {
-                return Err(format!("internal replay failed for {id}").into());
-            }
-            let text = path
-                .iter()
-                .map(u8::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(output, "{id}: [{text}]")?;
-            if a.emit_sac {
-                let sac_id = id.replacen("ac-", "sac-", 1);
-                let mut sac = path.clone();
-                sac.extend([16, 15]);
-                let text = sac.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
-                writeln!(output, "{sac_id}: [{text}]")?;
-            }
-            output.flush()?;
+        challenges.push(challenge.clone());
+    }
+    let mut target_balls = HashMap::new();
+    if a.algorithm == "hybrid-beam" {
+        for stage in &stages {
+            let key = (stage.target_depth, stage.max_word);
+            target_balls
+                .entry(key)
+                .or_insert_with(|| Arc::new(build_target_ball(key.0, key.1)));
         }
     }
+    let mut output = BufWriter::new(File::create(&a.output)?);
+    writeln!(
+        output,
+        "# Internally replayed ac-r2-v1 paths; verify with the official Python verifier."
+    )?;
+    output.flush()?;
+    let mut logs = match &a.jsonl {
+        Some(p) => Some(BufWriter::new(
+            OpenOptions::new().create(true).append(true).open(p)?,
+        )),
+        None => None,
+    };
+    let next = AtomicUsize::new(0);
+    let worker_count = a.jobs.min(challenges.len());
+    std::thread::scope(|scope| {
+        let (sender, receiver) = mpsc::channel();
+        let mut workers = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            let sender = sender.clone();
+            let next = &next;
+            let challenges = &challenges;
+            let args = &a;
+            let manifest_hash = &manifest.manifest_hash;
+            let stages = &stages;
+            let target_balls = &target_balls;
+            workers.push(scope.spawn(move || {
+                loop {
+                    let ordinal = next.fetch_add(1, AtomicOrdering::Relaxed);
+                    let Some(challenge) = challenges.get(ordinal) else {
+                        break;
+                    };
+                    let result =
+                        solve_challenge(challenge, args, manifest_hash, stages, target_balls);
+                    if sender.send((ordinal, result)).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        drop(sender);
+        let mut pending = BTreeMap::new();
+        let mut next_emit = 0;
+        for _ in 0..challenges.len() {
+            let (ordinal, result) = receiver
+                .recv()
+                .map_err(|_| "solver worker stopped without returning a result")?;
+            pending.insert(ordinal, result);
+            while let Some(result) = pending.remove(&next_emit) {
+                emit_result(result?, &a, &mut output, &mut logs).map_err(|e| e.to_string())?;
+                next_emit += 1;
+            }
+        }
+        for worker in workers {
+            worker.join().map_err(|_| "solver worker panicked")?;
+        }
+        Ok::<_, String>(())
+    })?;
     Ok(())
 }

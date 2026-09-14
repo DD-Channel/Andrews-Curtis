@@ -59,7 +59,7 @@ fn bounded_path(start: &State, goal: &State, max_depth: usize, max_word: usize) 
                 path
             })
         })
-        .min_by_key(Vec::len)
+        .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)))
 }
 
 /// Strictly shorten exact path windows, preserving both endpoints by replay.
