@@ -25,6 +25,16 @@ def test_cli_writes_only_verified_solution(tmp_path):
                  "--max-expanded", "20", "--max-depth", "3"]) == 0
     assert "ac-test: [3]" in output.read_text(encoding="utf-8")
 
+    assert main(["--manifest", str(manifest_path), "--output", str(output),
+                 "--algorithm", "layered-bfs", "--max-expanded", "20",
+                 "--max-depth", "1"]) == 0
+    assert "ac-test: [3]" in output.read_text(encoding="utf-8")
+
+    assert main(["--manifest", str(manifest_path), "--output", str(output),
+                 "--algorithm", "bidirectional-bfs", "--max-expanded", "20",
+                 "--max-depth", "1"]) == 0
+    assert "ac-test: [3]" in output.read_text(encoding="utf-8")
+
 
 def test_cli_runs_substitution_without_ms_metadata_match(tmp_path):
     manifest = {

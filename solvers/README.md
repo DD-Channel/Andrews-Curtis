@@ -40,6 +40,31 @@ PYTHONPATH=competition/tools:solvers/python/src python3 -m acc_search \
 Progress and aggregate statistics go to stderr.  Only paths rechecked by the
 official verifier are written to the output file.
 
+### Layered shortest-path BFS
+
+For exact-state search in increasing official-move depth, select the layered
+BFS backend:
+
+```sh
+PYTHONPATH=competition/tools:solvers/python/src python3 -m acc_search \
+  --manifest competition/tools/verifier/data/manifest.json \
+  --id ac-08491 --algorithm layered-bfs --max-depth 8 \
+  --max-expanded 5000000 --max-total-length 10000 \
+  --output runs/submissions/ac-08491-bfs.txt
+```
+
+The visited key is the exact ordered, freely reduced presentation: relator
+order, inversion, cyclic rotation and generator symmetries are not treated as
+free. `depth_exhausted` means every reachable exact state through
+`--max-depth` was covered without length pruning. `node_budget`, `time_budget`
+and `length_bound` are incomplete outcomes and do not establish minimality.
+
+For larger shallow searches, `--algorithm bidirectional-bfs` grows exact BFS
+layers from both the initial and target presentations. It expands the smaller
+live frontier, completes a whole layer before accepting an intersection, and
+uses the official inverse-move table to reconstruct the target-side half. The
+depth limit applies to the combined path, not separately to both sides.
+
 ### Miller--Schupp substitution search
 
 The specialized solver recognizes challenges against the public MS-1190

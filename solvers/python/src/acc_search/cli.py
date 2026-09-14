@@ -9,7 +9,12 @@ from verifier import core
 
 from .official import verify
 from .ms import identify, load_index
-from .search import SearchLimits, greedy_best_first
+from .search import (
+    SearchLimits,
+    bidirectional_layered_breadth_first,
+    greedy_best_first,
+    layered_breadth_first,
+)
 from .substitution import greedy_substitution
 
 
@@ -53,7 +58,9 @@ def build_parser():
                         help="seconds per challenge")
     parser.add_argument("--direct-stable", action="store_true",
                         help="search all Stable AC moves instead of AC plus suffix")
-    parser.add_argument("--algorithm", choices=("greedy", "substitution",
+    parser.add_argument("--algorithm", choices=("greedy", "layered-bfs",
+                                                 "bidirectional-bfs",
+                                                 "substitution",
                                                  "ms-substitution",
                                                  "ms-substitution-fast"),
                         default="greedy")
@@ -135,6 +142,12 @@ def main(argv=None):
             result = greedy_substitution_fast(challenge, limits)
         elif args.algorithm in ("substitution", "ms-substitution"):
             result = greedy_substitution(challenge, limits)
+        elif args.algorithm == "layered-bfs":
+            result = layered_breadth_first(
+                challenge, limits, direct_stable=args.direct_stable)
+        elif args.algorithm == "bidirectional-bfs":
+            result = bidirectional_layered_breadth_first(
+                challenge, limits, direct_stable=args.direct_stable)
         else:
             result = greedy_best_first(
                 challenge, limits, direct_stable=args.direct_stable)
