@@ -63,6 +63,8 @@ implementation, but uses a separate certificate-producing transition
 implementation for this challenge's atomic move table.  `--ms-status open`
 means the status frozen in the public MS-1190 metadata; it is not a live SAIR
 progress query.  The specialized search currently supports AC challenges only.
+Use `--algorithm substitution` to run the same certificate-producing
+supermove search on arbitrary AC challenges without MS metadata filtering.
 
 An optional Numba candidate/canonicalization backend is available for larger
 node budgets. Install the extra dependencies in an isolated environment and

@@ -173,7 +173,7 @@ def _reconstruct(nodes, index):
 def greedy_substitution(challenge, limits=SearchLimits()):
     """Greedy best-first GS-Sub search with official certificate recovery."""
     if challenge["move_spec_version"] != core.MOVE_SPEC_VERSION:
-        raise ValueError("MS substitution search currently supports AC only")
+        raise ValueError("substitution search currently supports AC only")
     started = time.monotonic()
     initial = tuple(tuple(word) for word in challenge["initial_relators"])
     initial, prefix = _normalize_state(initial)

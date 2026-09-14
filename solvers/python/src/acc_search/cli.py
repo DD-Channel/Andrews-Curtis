@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import sys
 
+from verifier import core
+
 from .official import verify
 from .ms import identify, load_index
 from .search import SearchLimits, greedy_best_first
@@ -51,7 +53,8 @@ def build_parser():
                         help="seconds per challenge")
     parser.add_argument("--direct-stable", action="store_true",
                         help="search all Stable AC moves instead of AC plus suffix")
-    parser.add_argument("--algorithm", choices=("greedy", "ms-substitution",
+    parser.add_argument("--algorithm", choices=("greedy", "substitution",
+                                                 "ms-substitution",
                                                  "ms-substitution-fast"),
                         default="greedy")
     parser.add_argument(
@@ -96,6 +99,15 @@ def main(argv=None):
             selected = recognized
         if args.limit is not None:
             selected = selected[:args.limit]
+        if args.algorithm in ("substitution", "ms-substitution",
+                              "ms-substitution-fast"):
+            unsupported = [challenge["challenge_id"] for challenge in selected
+                           if challenge["move_spec_version"]
+                           != core.MOVE_SPEC_VERSION]
+            if unsupported:
+                raise ValueError(
+                    "substitution search supports AC challenges only: %s"
+                    % ", ".join(unsupported))
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
@@ -121,7 +133,7 @@ def main(argv=None):
                 print("error: %s" % exc, file=sys.stderr)
                 return 2
             result = greedy_substitution_fast(challenge, limits)
-        elif args.algorithm == "ms-substitution":
+        elif args.algorithm in ("substitution", "ms-substitution"):
             result = greedy_substitution(challenge, limits)
         else:
             result = greedy_best_first(
