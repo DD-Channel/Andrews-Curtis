@@ -51,7 +51,8 @@ def build_parser():
                         help="seconds per challenge")
     parser.add_argument("--direct-stable", action="store_true",
                         help="search all Stable AC moves instead of AC plus suffix")
-    parser.add_argument("--algorithm", choices=("greedy", "ms-substitution"),
+    parser.add_argument("--algorithm", choices=("greedy", "ms-substitution",
+                                                 "ms-substitution-fast"),
                         default="greedy")
     parser.add_argument(
         "--ms-metadata",
@@ -77,13 +78,15 @@ def main(argv=None):
         selected = _select(manifest["challenges"], args.ids,
                            args.prefix, None)
         ms_index = None
-        if args.algorithm == "ms-substitution" or args.ms_status:
+        if (args.algorithm in ("ms-substitution", "ms-substitution-fast")
+                or args.ms_status):
             ms_index = load_index(args.ms_metadata)
             recognized = []
             for challenge in selected:
                 instance = identify(challenge, ms_index)
                 if instance is None:
-                    if args.ids and args.algorithm == "ms-substitution":
+                    if args.ids and args.algorithm in (
+                            "ms-substitution", "ms-substitution-fast"):
                         raise ValueError("not a recognized Miller--Schupp instance: %s"
                                          % challenge["challenge_id"])
                     continue
@@ -111,7 +114,14 @@ def main(argv=None):
     total_expanded = 0
     for position, challenge in enumerate(selected, 1):
         cid = challenge["challenge_id"]
-        if args.algorithm == "ms-substitution":
+        if args.algorithm == "ms-substitution-fast":
+            try:
+                from .fast_substitution import greedy_substitution_fast
+            except ImportError as exc:
+                print("error: %s" % exc, file=sys.stderr)
+                return 2
+            result = greedy_substitution_fast(challenge, limits)
+        elif args.algorithm == "ms-substitution":
             result = greedy_substitution(challenge, limits)
         else:
             result = greedy_best_first(

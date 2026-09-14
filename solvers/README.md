@@ -64,6 +64,26 @@ implementation for this challenge's atomic move table.  `--ms-status open`
 means the status frozen in the public MS-1190 metadata; it is not a live SAIR
 progress query.  The specialized search currently supports AC challenges only.
 
+An optional Numba candidate/canonicalization backend is available for larger
+node budgets. Install the extra dependencies in an isolated environment and
+select it explicitly:
+
+```sh
+python3 -m pip install -e 'solvers/python[fast]'
+PYTHONPATH=competition/tools:solvers/python/src python3 -m acc_search \
+  --manifest competition/tools/verifier/data/manifest.json \
+  --algorithm ms-substitution-fast --id ac-00413 \
+  --max-expanded 10000 --max-total-length 40 \
+  --output runs/submissions/ms-fast.txt
+```
+
+The fast backend is not the default. On the current 10,000-node hard-MS
+benchmark it preserves all 553,767 visited states and improves wall time only
+modestly (24.21 s to 23.10 s), while increasing peak RSS (663 MB to 869 MB).
+Easy training instances remain faster in the dependency-free backend. This
+backend is therefore an experimental seam for deeper native optimization, not
+a general performance claim.
+
 ## Tests
 
 ```sh

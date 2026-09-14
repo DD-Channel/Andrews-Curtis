@@ -88,3 +88,18 @@ benchmarked behind our official certificate-producing transition layer.
 The released PPO checkpoint is operational on this GPU, but its current data
 shape inconsistency and 0/20 open-MS smoke result make a larger checkpoint
 campaign lower priority than a fast GS-Sub backend and differential tests.
+
+That backend is now implemented as the optional `ms-substitution-fast`
+algorithm without changing this submodule. Differential tests cover reachable
+and deterministic random states, and certificate construction remains in the
+reference layer. Results on `ac-00413`, 10,000 expanded nodes:
+
+| Backend | Visited | Wall time | Peak RSS |
+|---|---:|---:|---:|
+| reference Python | 553,767 | 24.21 s | 663 MB |
+| Numba candidates + canonicalization | 553,767 | 23.10 s | 869 MB |
+
+The 4.6% wall-time gain is real but too small to justify making it the default;
+Python/NumPy conversion and Python-owned frontier/state storage now dominate.
+A substantial next speedup requires a fully native search loop or batched
+fixed-width state store, not more isolated helper compilation.
