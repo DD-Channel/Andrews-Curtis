@@ -40,6 +40,30 @@ PYTHONPATH=competition/tools:solvers/python/src python3 -m acc_search \
 Progress and aggregate statistics go to stderr.  Only paths rechecked by the
 official verifier are written to the output file.
 
+### Miller--Schupp substitution search
+
+The specialized solver recognizes challenges against the public MS-1190
+metadata, searches with cyclic substitution supermoves, and expands every
+supermove into official `ac-r2-v1` move IDs before accepting a path:
+
+```sh
+PYTHONPATH=competition/tools:solvers/python/src python3 -m acc_search \
+  --manifest competition/tools/verifier/data/manifest.json \
+  --algorithm ms-substitution --ms-status open --prefix ac- --limit 20 \
+  --max-expanded 10000 --max-total-length 40 \
+  --output runs/submissions/ms-open.txt
+```
+
+Canonical states are used only as visited keys.  Search nodes retain an ordered,
+actually reachable presentation, and every emitted path is replayed by the
+official verifier.  The method follows the GS-Sub idea from *The Two-Hump
+Problem* and the MIT-licensed
+[AC-SolverX](https://github.com/Math-AI-Caltech/ACSolverX) reference
+implementation, but uses a separate certificate-producing transition
+implementation for this challenge's atomic move table.  `--ms-status open`
+means the status frozen in the public MS-1190 metadata; it is not a live SAIR
+progress query.  The specialized search currently supports AC challenges only.
+
 ## Tests
 
 ```sh

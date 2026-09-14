@@ -6,7 +6,9 @@ from pathlib import Path
 import sys
 
 from .official import verify
+from .ms import identify, load_index
 from .search import SearchLimits, greedy_best_first
+from .substitution import greedy_substitution
 
 
 def _select(challenges, ids, prefix, limit):
@@ -49,6 +51,14 @@ def build_parser():
                         help="seconds per challenge")
     parser.add_argument("--direct-stable", action="store_true",
                         help="search all Stable AC moves instead of AC plus suffix")
+    parser.add_argument("--algorithm", choices=("greedy", "ms-substitution"),
+                        default="greedy")
+    parser.add_argument(
+        "--ms-metadata",
+        default="competition/tools/verifier/data/ms1190_metadata.csv",
+        help="public MS-1190 metadata used by ms-substitution")
+    parser.add_argument("--ms-status", choices=("open", "uncertified", "certified"),
+                        help="keep only recognized MS instances with this freeze status")
     return parser
 
 
@@ -65,7 +75,24 @@ def main(argv=None):
         with open(args.manifest, encoding="utf-8") as source:
             manifest = json.load(source)
         selected = _select(manifest["challenges"], args.ids,
-                           args.prefix, args.limit)
+                           args.prefix, None)
+        ms_index = None
+        if args.algorithm == "ms-substitution" or args.ms_status:
+            ms_index = load_index(args.ms_metadata)
+            recognized = []
+            for challenge in selected:
+                instance = identify(challenge, ms_index)
+                if instance is None:
+                    if args.ids and args.algorithm == "ms-substitution":
+                        raise ValueError("not a recognized Miller--Schupp instance: %s"
+                                         % challenge["challenge_id"])
+                    continue
+                if args.ms_status and instance.status_at_freeze != args.ms_status:
+                    continue
+                recognized.append(challenge)
+            selected = recognized
+        if args.limit is not None:
+            selected = selected[:args.limit]
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
@@ -84,8 +111,11 @@ def main(argv=None):
     total_expanded = 0
     for position, challenge in enumerate(selected, 1):
         cid = challenge["challenge_id"]
-        result = greedy_best_first(
-            challenge, limits, direct_stable=args.direct_stable)
+        if args.algorithm == "ms-substitution":
+            result = greedy_substitution(challenge, limits)
+        else:
+            result = greedy_best_first(
+                challenge, limits, direct_stable=args.direct_stable)
         total_expanded += result.expanded
         if result.moves is not None:
             verdict = verify(challenge, result.moves, manifest["limits"])
