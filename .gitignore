@@ -4,6 +4,14 @@
 !/LICENSE
 !/README.md
 !/competition/
+!/.agents/
+!/.agents/skills/
+!/.agents/skills/sair-acc-api/
+!/.agents/skills/sair-acc-api/**
+
+# Local SAIR API credentials (dotenvx encrypted value and private key)
+/.env.sair
+/.env.keys
 
 # Local notice copy
 /competition/NOTICE

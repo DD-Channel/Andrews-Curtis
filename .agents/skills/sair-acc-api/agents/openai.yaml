@@ -1,0 +1,4 @@
+interface:
+  display_name: "SAIR ACC API"
+  short_description: "Inspect and submit ACC Challenge entries safely"
+  default_prompt: "Use the SAIR ACC API to inspect eligibility, validate a submission, submit only with explicit authorization, and track its result."
