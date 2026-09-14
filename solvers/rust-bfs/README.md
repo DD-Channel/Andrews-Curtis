@@ -27,9 +27,48 @@ deterministic random freely reduced states:
 ```sh
 python3 solvers/rust-bfs/scripts/differential.py \
   --binary solvers/rust-bfs/target/release/apply-vectors --states 1000
+python3 solvers/rust-bfs/scripts/differential_hybrid.py \
+  --binary solvers/rust-bfs/target/release/hybrid-vectors --states 10000
 ```
 
 `DepthExhausted` establishes that no path exists through the configured depth
 only when the run did not report `LengthBound`, `NodeBudget`, or `TimeBudget`.
 Native output is never trusted directly; replay it with the official Python
 verifier before use.
+
+## Hybrid coverage search
+
+`hybrid-beam` performs certificate-producing cyclic substitutions. Every
+supermove is immediately expanded into `ac-r2-v1` moves and checked against
+its cheaply computed successor. Quotient canonicalization is used only for
+deduplication; beam nodes retain an ordered, actually reachable presentation
+and its complete atomic path. The target-side exact ball is built once per
+stage and shared by its deterministic restarts.
+
+```sh
+solvers/rust-bfs/target/release/acc-bfs \
+  --manifest competition/tools/verifier/data/manifest.json \
+  --algorithm hybrid-beam --preset coverage-100 \
+  --id ac-00001 --id ac-00002 \
+  --checkpoint-dir runs/hybrid-checkpoints \
+  --jsonl runs/hybrid-coverage.jsonl \
+  --emit-sac --output runs/submissions/hybrid-coverage.txt
+```
+
+The `coverage-100` preset runs the fixed quick, standard, and deep budgets in
+that order and stops each challenge at its first solution. For smaller tests
+omit the preset and use `--beam-width`, `--macro-depth`,
+`--max-word-length`, `--restarts`, `--seed`, and `--target-ball-depth`.
+`--shorten-window` accepts 6 through 12 (values are clamped to that range).
+
+A checkpoint is written after every completed macro layer as versioned
+bincode inside zstd. `--resume` requires `--checkpoint-dir` and rejects any
+manifest hash, challenge ID, seed, or search-configuration mismatch. Each
+stage/restart has a separate checkpoint name. Checkpoints are recovery state,
+not certificates.
+
+Successful paths are internally replayed before they enter the submission
+TXT. JSONL contains per-run stage, seed, depth, search counts, peak length,
+termination reason, and elapsed time. `--emit-sac` adds the corresponding SAC
+record with suffix `[16,15]`. Always run the generated TXT through the official
+Python verifier; this executable never calls the SAIR API.

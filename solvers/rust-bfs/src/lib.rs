@@ -2,74 +2,11 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
-pub const INVERSE_MOVE: [u8; 14] = [0, 1, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12];
+pub mod hybrid;
+pub mod shorten;
+pub mod state;
+pub use state::{INVERSE_MOVE, State, apply_move, canonical_state, inverse_path, replay};
 const NONE: u32 = u32::MAX;
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct State {
-    letters: Box<[i8]>,
-    split: u32,
-}
-
-impl State {
-    pub fn new(r0: &[i8], r1: &[i8]) -> Self {
-        let mut letters = Vec::with_capacity(r0.len() + r1.len());
-        letters.extend_from_slice(r0);
-        letters.extend_from_slice(r1);
-        Self {
-            letters: letters.into_boxed_slice(),
-            split: r0.len() as u32,
-        }
-    }
-
-    pub fn r0(&self) -> &[i8] {
-        &self.letters[..self.split as usize]
-    }
-    pub fn r1(&self) -> &[i8] {
-        &self.letters[self.split as usize..]
-    }
-    pub fn total_len(&self) -> usize {
-        self.letters.len()
-    }
-}
-
-fn invert(word: &[i8]) -> Vec<i8> {
-    word.iter().rev().map(|letter| -*letter).collect()
-}
-
-fn reduce_parts(parts: &[&[i8]]) -> Vec<i8> {
-    let capacity = parts.iter().map(|part| part.len()).sum();
-    let mut out = Vec::with_capacity(capacity);
-    for letter in parts.iter().flat_map(|part| part.iter()) {
-        if out.last().copied() == Some(-*letter) {
-            out.pop();
-        } else {
-            out.push(*letter);
-        }
-    }
-    out
-}
-
-pub fn apply_move(state: &State, movement: u8) -> State {
-    let (r0, r1) = (state.r0(), state.r1());
-    match movement {
-        0 => State::new(&invert(r0), r1),
-        1 => State::new(r0, &invert(r1)),
-        2 => State::new(&reduce_parts(&[r0, r1]), r1),
-        3 => State::new(&reduce_parts(&[r0, &invert(r1)]), r1),
-        4 => State::new(r0, &reduce_parts(&[r1, r0])),
-        5 => State::new(r0, &reduce_parts(&[r1, &invert(r0)])),
-        6..=9 => {
-            let generator = [1, -1, 2, -2][(movement - 6) as usize];
-            State::new(&reduce_parts(&[&[generator], r0, &[-generator]]), r1)
-        }
-        10..=13 => {
-            let generator = [1, -1, 2, -2][(movement - 10) as usize];
-            State::new(r0, &reduce_parts(&[&[generator], r1, &[-generator]]))
-        }
-        _ => panic!("bad move id: {movement}"),
-    }
-}
 
 fn fingerprint(state: &State) -> u64 {
     let mut hasher = DefaultHasher::new();

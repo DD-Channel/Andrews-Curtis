@@ -1,137 +1,350 @@
-use std::fs::File;
+use std::collections::{HashMap, HashSet};
+use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use acc_bfs::{Limits, State, StopReason, apply_move, bidirectional_bfs};
-use serde::Deserialize;
+use acc_bfs::hybrid::{HybridConfig, HybridOptions, build_target_ball, hybrid_beam_with_target};
+use acc_bfs::shorten::shorten_path;
+use acc_bfs::{Limits, State, StopReason, bidirectional_bfs, replay};
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 struct Manifest {
+    manifest_hash: String,
     challenges: Vec<Challenge>,
 }
-
 #[derive(Deserialize)]
 struct Challenge {
     challenge_id: String,
     move_spec_version: String,
     initial_relators: [Vec<i8>; 2],
 }
-
+#[derive(Clone)]
+struct Stage {
+    name: &'static str,
+    beam: usize,
+    depth: u16,
+    max_word: usize,
+    restarts: u16,
+    target_depth: u8,
+}
 struct Args {
     manifest: String,
     ids: Vec<String>,
     output: String,
+    jsonl: Option<String>,
+    algorithm: String,
+    preset: Option<String>,
     max_depth: u16,
     max_expanded: u64,
     max_total_length: usize,
     time_limit: Option<f64>,
+    beam_width: Option<usize>,
+    macro_depth: Option<u16>,
+    max_word_length: Option<usize>,
+    restarts: Option<u16>,
+    seed: u64,
+    target_ball_depth: Option<u8>,
+    shorten_window: usize,
+    checkpoint_dir: Option<PathBuf>,
+    resume: bool,
+    emit_sac: bool,
 }
-
 fn value(args: &[String], index: &mut usize, option: &str) -> String {
     *index += 1;
     args.get(*index)
         .unwrap_or_else(|| panic!("{option} needs a value"))
         .clone()
 }
-
 fn parse_args() -> Args {
     let raw: Vec<String> = std::env::args().collect();
-    let mut args = Args {
+    let mut a = Args {
         manifest: String::new(),
         ids: vec![],
         output: String::new(),
+        jsonl: None,
+        algorithm: "exact-bfs".into(),
+        preset: None,
         max_depth: 12,
         max_expanded: 10_000_000,
         max_total_length: 10_000,
         time_limit: None,
+        beam_width: None,
+        macro_depth: None,
+        max_word_length: None,
+        restarts: None,
+        seed: 0,
+        target_ball_depth: None,
+        shorten_window: 12,
+        checkpoint_dir: None,
+        resume: false,
+        emit_sac: false,
     };
-    let mut index = 1;
-    while index < raw.len() {
-        match raw[index].as_str() {
-            "--manifest" => args.manifest = value(&raw, &mut index, "--manifest"),
-            "--id" => args.ids.push(value(&raw, &mut index, "--id")),
-            "--output" => args.output = value(&raw, &mut index, "--output"),
-            "--max-depth" => {
-                args.max_depth = value(&raw, &mut index, "--max-depth").parse().unwrap()
-            }
+    let mut i = 1;
+    while i < raw.len() {
+        match raw[i].as_str() {
+            "--manifest" => a.manifest = value(&raw, &mut i, "--manifest"),
+            "--id" => a.ids.push(value(&raw, &mut i, "--id")),
+            "--output" => a.output = value(&raw, &mut i, "--output"),
+            "--jsonl" => a.jsonl = Some(value(&raw, &mut i, "--jsonl")),
+            "--algorithm" => a.algorithm = value(&raw, &mut i, "--algorithm"),
+            "--preset" => a.preset = Some(value(&raw, &mut i, "--preset")),
+            "--max-depth" => a.max_depth = value(&raw, &mut i, "--max-depth").parse().unwrap(),
             "--max-expanded" => {
-                args.max_expanded = value(&raw, &mut index, "--max-expanded").parse().unwrap()
+                a.max_expanded = value(&raw, &mut i, "--max-expanded").parse().unwrap()
             }
             "--max-total-length" => {
-                args.max_total_length = value(&raw, &mut index, "--max-total-length")
-                    .parse()
-                    .unwrap()
+                a.max_total_length = value(&raw, &mut i, "--max-total-length").parse().unwrap()
             }
             "--time-limit" => {
-                args.time_limit = Some(value(&raw, &mut index, "--time-limit").parse().unwrap())
+                a.time_limit = Some(value(&raw, &mut i, "--time-limit").parse().unwrap())
             }
+            "--beam-width" => {
+                a.beam_width = Some(value(&raw, &mut i, "--beam-width").parse().unwrap())
+            }
+            "--macro-depth" => {
+                a.macro_depth = Some(value(&raw, &mut i, "--macro-depth").parse().unwrap())
+            }
+            "--max-word-length" => {
+                a.max_word_length = Some(value(&raw, &mut i, "--max-word-length").parse().unwrap())
+            }
+            "--restarts" => a.restarts = Some(value(&raw, &mut i, "--restarts").parse().unwrap()),
+            "--seed" => a.seed = value(&raw, &mut i, "--seed").parse().unwrap(),
+            "--target-ball-depth" => {
+                a.target_ball_depth =
+                    Some(value(&raw, &mut i, "--target-ball-depth").parse().unwrap())
+            }
+            "--shorten-window" => {
+                a.shorten_window = value(&raw, &mut i, "--shorten-window").parse().unwrap()
+            }
+            "--checkpoint-dir" => {
+                a.checkpoint_dir = Some(value(&raw, &mut i, "--checkpoint-dir").into())
+            }
+            "--resume" => a.resume = true,
+            "--emit-sac" => a.emit_sac = true,
             option => panic!("unknown option: {option}"),
         }
-        index += 1;
+        i += 1;
     }
-    if args.manifest.is_empty() || args.output.is_empty() || args.ids.is_empty() {
+    if a.manifest.is_empty() || a.output.is_empty() || a.ids.is_empty() {
         panic!("required: --manifest FILE --id ID [--id ID...] --output FILE");
     }
-    args
+    if !["exact-bfs", "hybrid-beam"].contains(&a.algorithm.as_str()) {
+        panic!("--algorithm must be exact-bfs or hybrid-beam");
+    }
+    if a.preset.as_deref().is_some_and(|p| p != "coverage-100") {
+        panic!("unknown preset");
+    }
+    if a.resume && a.checkpoint_dir.is_none() {
+        panic!("--resume requires --checkpoint-dir");
+    }
+    a
+}
+fn stages(a: &Args) -> Vec<Stage> {
+    if a.preset.as_deref() == Some("coverage-100") {
+        vec![
+            Stage {
+                name: "quick",
+                beam: 512,
+                depth: 64,
+                max_word: 24,
+                restarts: 1,
+                target_depth: 6,
+            },
+            Stage {
+                name: "standard",
+                beam: 2048,
+                depth: 150,
+                max_word: 32,
+                restarts: 8,
+                target_depth: 6,
+            },
+            Stage {
+                name: "deep",
+                beam: 8192,
+                depth: 200,
+                max_word: 48,
+                restarts: 8,
+                target_depth: 7,
+            },
+        ]
+    } else {
+        vec![Stage {
+            name: "custom",
+            beam: a.beam_width.unwrap_or(512),
+            depth: a.macro_depth.unwrap_or(64),
+            max_word: a.max_word_length.unwrap_or(24),
+            restarts: a.restarts.unwrap_or(1),
+            target_depth: a.target_ball_depth.unwrap_or(6),
+        }]
+    }
+}
+#[derive(Serialize)]
+struct LogRow<'a> {
+    challenge_id: &'a str,
+    stage: &'a str,
+    seed: u64,
+    macro_depth: u16,
+    expanded: u64,
+    generated: u64,
+    visited: usize,
+    peak_total_length: usize,
+    path_length: Option<usize>,
+    termination: &'a str,
+    elapsed_seconds: f64,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = parse_args();
-    let manifest: Manifest = serde_json::from_reader(File::open(&args.manifest)?)?;
-    let mut output = BufWriter::new(File::create(&args.output)?);
+    let a = parse_args();
+    let manifest: Manifest = serde_json::from_reader(File::open(&a.manifest)?)?;
+    let mut output = BufWriter::new(File::create(&a.output)?);
     writeln!(
         output,
-        "# Verified separately with the official Python verifier."
+        "# Internally replayed ac-r2-v1 paths; verify with the official Python verifier."
     )?;
-    for id in &args.ids {
+    let mut logs = match &a.jsonl {
+        Some(p) => Some(BufWriter::new(
+            OpenOptions::new().create(true).append(true).open(p)?,
+        )),
+        None => None,
+    };
+    let mut processed = HashSet::new();
+    for id in &a.ids {
+        if !processed.insert(id) {
+            continue;
+        }
         let challenge = manifest
             .challenges
             .iter()
-            .find(|row| &row.challenge_id == id)
+            .find(|c| &c.challenge_id == id)
             .ok_or_else(|| format!("unknown challenge: {id}"))?;
         if challenge.move_spec_version != "ac-r2-v1" {
-            return Err(format!("native BFS supports AC only: {id}").into());
+            return Err(format!("solver supports AC only: {id}").into());
         }
-        let limits = Limits {
-            max_depth: args.max_depth,
-            max_expanded: args.max_expanded,
-            max_total_length: args.max_total_length,
-            time_limit: args.time_limit.map(Duration::from_secs_f64),
-        };
-        let result = bidirectional_bfs(
-            State::new(
-                &challenge.initial_relators[0],
-                &challenge.initial_relators[1],
-            ),
-            &limits,
+        let initial = State::new(
+            &challenge.initial_relators[0],
+            &challenge.initial_relators[1],
         );
-        if let Some(path) = &result.path {
+        let mut solved = None;
+        if a.algorithm == "exact-bfs" {
+            let result = bidirectional_bfs(
+                initial.clone(),
+                &Limits {
+                    max_depth: a.max_depth,
+                    max_expanded: a.max_expanded,
+                    max_total_length: a.max_total_length,
+                    time_limit: a.time_limit.map(Duration::from_secs_f64),
+                },
+            );
+            eprintln!(
+                "{id} reason={:?} length={} expanded={} generated={} visited={} elapsed={:.3}s",
+                result.reason,
+                result.path.as_ref().map_or(0, Vec::len),
+                result.expanded,
+                result.generated,
+                result.visited,
+                result.elapsed.as_secs_f64()
+            );
+            if result.reason == StopReason::Solved {
+                solved = result.path;
+            }
+        } else {
+            let mut target_balls = HashMap::new();
+            'campaign: for stage in stages(&a) {
+                let ball_key = (stage.target_depth, stage.max_word);
+                let ball = target_balls
+                    .entry(ball_key)
+                    .or_insert_with(|| build_target_ball(ball_key.0, ball_key.1));
+                for restart in 0..stage.restarts {
+                    let seed = a.seed.wrapping_add(restart as u64);
+                    let cfg = HybridConfig {
+                        beam_width: stage.beam,
+                        macro_depth: stage.depth,
+                        max_word_length: stage.max_word,
+                        seed,
+                        target_ball_depth: stage.target_depth,
+                        max_expanded: a.max_expanded,
+                        time_limit_millis: a.time_limit.map(|s| (s * 1000.0) as u64),
+                    };
+                    let checkpoint = a
+                        .checkpoint_dir
+                        .as_ref()
+                        .map(|d| d.join(format!("{id}-{}-{seed}.bin.zst", stage.name)));
+                    let resume = a.resume && checkpoint.as_ref().is_some_and(|p| p.exists());
+                    let result = hybrid_beam_with_target(
+                        initial.clone(),
+                        &HybridOptions {
+                            config: cfg,
+                            manifest_hash: manifest.manifest_hash.clone(),
+                            challenge_id: id.clone(),
+                            checkpoint,
+                            resume,
+                        },
+                        ball,
+                    )?;
+                    if let Some(log) = &mut logs {
+                        serde_json::to_writer(
+                            &mut *log,
+                            &LogRow {
+                                challenge_id: id,
+                                stage: stage.name,
+                                seed,
+                                macro_depth: result.macro_depth,
+                                expanded: result.expanded,
+                                generated: result.generated,
+                                visited: result.visited,
+                                peak_total_length: result.peak_total_length,
+                                path_length: result.path.as_ref().map(Vec::len),
+                                termination: &result.reason,
+                                elapsed_seconds: result.elapsed.as_secs_f64(),
+                            },
+                        )?;
+                        writeln!(log)?;
+                        log.flush()?;
+                    }
+                    eprintln!(
+                        "{id} stage={} seed={seed} reason={} length={} macro_depth={} expanded={} generated={} visited={} peak={} elapsed={:.3}s",
+                        stage.name,
+                        result.reason,
+                        result.path.as_ref().map_or(0, Vec::len),
+                        result.macro_depth,
+                        result.expanded,
+                        result.generated,
+                        result.visited,
+                        result.peak_total_length,
+                        result.elapsed.as_secs_f64()
+                    );
+                    if let Some(path) = result.path {
+                        solved = Some(shorten_path(
+                            &initial,
+                            &path,
+                            a.shorten_window,
+                            a.max_total_length,
+                        ));
+                        break 'campaign;
+                    }
+                }
+            }
+        }
+        if let Some(path) = solved {
+            if replay(initial.clone(), &path) != State::new(&[1], &[2]) {
+                return Err(format!("internal replay failed for {id}").into());
+            }
             let text = path
                 .iter()
                 .map(u8::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             writeln!(output, "{id}: [{text}]")?;
-        }
-        eprintln!(
-            "{} reason={:?} length={} expanded={} generated={} visited={} elapsed={:.3}s",
-            id,
-            result.reason,
-            result.path.as_ref().map_or(0, Vec::len),
-            result.expanded,
-            result.generated,
-            result.visited,
-            result.elapsed.as_secs_f64()
-        );
-        if result.reason == StopReason::Solved {
-            let mut state = State::new(
-                &challenge.initial_relators[0],
-                &challenge.initial_relators[1],
-            );
-            for movement in result.path.as_ref().unwrap() {
-                state = apply_move(&state, *movement);
+            if a.emit_sac {
+                let sac_id = id.replacen("ac-", "sac-", 1);
+                let mut sac = path.clone();
+                sac.extend([16, 15]);
+                let text = sac.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+                writeln!(output, "{sac_id}: [{text}]")?;
             }
-            assert_eq!(state, State::new(&[1], &[2]));
+            output.flush()?;
         }
     }
     Ok(())
