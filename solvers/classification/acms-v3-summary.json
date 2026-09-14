@@ -1,0 +1,60 @@
+{
+  "ak_parameter_counts": {
+    "n=2": 3,
+    "n=3": 3,
+    "n=4": 1,
+    "n=5": 2,
+    "n=6": 1,
+    "n=7": 2
+  },
+  "challenge_count": 20230,
+  "family_counts": {
+    "akbulut-kirby": 12,
+    "miller-schupp": 733,
+    "unclassified": 9370
+  },
+  "manifest_hash": "sha256:eeeb5cfec64e5ac797f32516c6f1a659383262df6d710cb1a713744e6540b745",
+  "ms_status_counts": {
+    "open": 550,
+    "uncertified": 183
+  },
+  "presentation_count": 10115,
+  "recognition_scope": {
+    "akbulut-kirby": "AK(n), n>=2 and total length<=40, modulo relator order, cyclic rotation/inversion, generator swap, and generator inversion",
+    "miller-schupp": "exact reconstruction of rows in public MS-1190 metadata, modulo relator order, cyclic rotation, and inversion",
+    "unclassified": "no match by the implemented MS or AK recognizers; not a claim of a new family"
+  },
+  "total_length_counts": {
+    "11": 3,
+    "12": 2,
+    "13": 7,
+    "14": 14,
+    "15": 92,
+    "16": 135,
+    "17": 242,
+    "18": 214,
+    "19": 379,
+    "20": 253,
+    "21": 390,
+    "22": 329,
+    "23": 486,
+    "24": 403,
+    "25": 613,
+    "26": 442,
+    "27": 706,
+    "28": 503,
+    "29": 900,
+    "30": 548,
+    "31": 1083,
+    "32": 515,
+    "33": 818,
+    "34": 351,
+    "35": 469,
+    "36": 154,
+    "37": 30,
+    "38": 3,
+    "39": 28,
+    "40": 2,
+    "9": 1
+  }
+}

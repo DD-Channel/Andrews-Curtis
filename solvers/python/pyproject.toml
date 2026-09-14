@@ -11,6 +11,7 @@ dependencies = []
 
 [project.scripts]
 acc-search = "acc_search.cli:main"
+acc-classify = "acc_search.classify:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
