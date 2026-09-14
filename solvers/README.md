@@ -113,6 +113,10 @@ a general performance claim.
 
 ## Tests
 
+The native exact bidirectional BFS for larger shallow searches is documented
+in [`rust-bfs/README.md`](rust-bfs/README.md). Its output must still be replayed
+by the official Python verifier.
+
 ```sh
 PYTHONPATH=competition/tools:solvers/python/src python3 -m pytest solvers/python/tests
 ```
