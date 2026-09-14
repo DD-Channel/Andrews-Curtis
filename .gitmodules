@@ -1,3 +1,6 @@
 [submodule "solvers/external/ACSolverX"]
 	path = solvers/external/ACSolverX
 	url = https://github.com/Math-AI-Caltech/ACSolverX.git
+[submodule "solvers/external/AC-Solver"]
+	path = solvers/external/AC-Solver
+	url = https://github.com/shehper/AC-Solver.git
