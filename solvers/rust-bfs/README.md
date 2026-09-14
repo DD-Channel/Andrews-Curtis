@@ -1,9 +1,11 @@
 # Native exact bidirectional BFS
 
 This Rust solver implements the frozen `ac-r2-v1` 14-move table and exact,
-ordered presentation states. It expands complete BFS layers from the initial
-and target states, chooses the smaller live frontier, compares full states on
-every fingerprint hit, and reconstructs an official move sequence.
+ordered presentation states. It expands BFS layers from the initial and target
+states, chooses the smaller live frontier, compares full states on every
+fingerprint hit, and reconstructs an official move sequence. Because both
+search balls contain complete preceding layers, their first intersection is a
+shortest path and the search returns immediately.
 
 Build and run from the repository root:
 

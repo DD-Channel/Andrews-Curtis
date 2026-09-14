@@ -244,7 +244,6 @@ pub fn bidirectional_bfs(initial: State, limits: &Limits) -> SearchResult {
         };
         let layer = std::mem::take(&mut tree.layer);
         let mut following = Vec::new();
-        let mut intersections: Vec<(u16, u32, u32)> = Vec::new();
         for parent in layer {
             if expanded >= limits.max_expanded {
                 return result(
@@ -293,34 +292,27 @@ pub fn bidirectional_bfs(initial: State, limits: &Limits) -> SearchResult {
                 }
                 following.push(child);
                 if let Some(other_index) = other.find(&tree.nodes[child as usize].state) {
-                    let total =
-                        tree.nodes[child as usize].depth + other.nodes[other_index as usize].depth;
                     let pair = if expand_forward {
                         (child, other_index)
                     } else {
                         (other_index, child)
                     };
-                    intersections.push((total, pair.0, pair.1));
+                    let mut path = path_from_root(&forward, pair.0);
+                    path.extend(path_to_root(&backward, pair.1));
+                    return result(
+                        started,
+                        &forward,
+                        &backward,
+                        Some(path),
+                        StopReason::Solved,
+                        expanded,
+                        generated,
+                    );
                 }
             }
         }
         tree.layer = following;
         tree.depth += 1;
-        if !intersections.is_empty() {
-            intersections.sort_unstable();
-            let (_, forward_index, backward_index) = intersections[0];
-            let mut path = path_from_root(&forward, forward_index);
-            path.extend(path_to_root(&backward, backward_index));
-            return result(
-                started,
-                &forward,
-                &backward,
-                Some(path),
-                StopReason::Solved,
-                expanded,
-                generated,
-            );
-        }
     }
     let reason = if length_pruned {
         StopReason::LengthBound
