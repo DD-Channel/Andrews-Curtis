@@ -1,5 +1,5 @@
 import { applyMoveDetailed, MOVES, totalLength, type MoveId } from "../domain/ac";
-import type { RouteNode } from "../workspace/model";
+import type { RouteStep } from "../application/route-session";
 import { TokenWord } from "./primitives";
 export function StepChecker({
   path,
@@ -7,7 +7,7 @@ export function StepChecker({
   onSelect,
   onClose,
 }: {
-  path: readonly RouteNode[];
+  path: readonly RouteStep[];
   selectedId: string;
   onSelect(id: string): void;
   onClose(): void;

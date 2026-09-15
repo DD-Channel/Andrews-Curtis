@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { deriveMoveCandidates } from "../application/move-candidates";
 import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
-import { exportSubmission, parseSubmission } from "../domain/submission";
-import { validateCertificate } from "../domain/certificate";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
-import { loadCurrentSession, saveCurrentSession } from "../workspace/current-session";
-import { ProblemState } from "../workspace/problem-state";
+import { loadCurrentSession } from "../workspace/current-session";
+import {
+  importRouteTxt,
+  restoreCompactSession,
+  restoreRecentSession,
+  RouteSession,
+} from "../application/route-session";
 import { PresentationWorkbench } from "./presentation";
 import { RouteList } from "./routes";
 import { StepChecker } from "./checker";
@@ -21,12 +24,14 @@ function download(name: string, text: string) {
 }
 export function App() {
   const [initialSession] = useState(loadCurrentSession);
-  const pendingRestore = useRef(initialSession);
+  const pendingRestore = useRef(initialSession),
+    attemptedRecentRestore = useRef(false),
+    pendingRecentRestore = useRef<RouteSession | null>(null);
   const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null),
     [query, setQuery] = useState(""),
     [kind, setKind] = useState("all"),
     [selected, setSelected] = useState(initialSession?.challengeId ?? "ac-00001");
-  const [problem, setProblem] = useState<ProblemState | null>(null),
+  const [problem, setProblem] = useState<RouteSession | null>(null),
     [showChecker, setShowChecker] = useState(false),
     [notice, setNotice] = useState("");
   const [hovered, setHovered] = useState<MoveId | null>(null),
@@ -86,45 +91,67 @@ export function App() {
   const solutions = data?.solutions.filter((s) => s.challenge_id === selected) ?? [];
   useEffect(() => {
     if (!challenge || !initial) return setProblem(null);
+    if (pendingRecentRestore.current?.challengeId === challenge.challenge_id) {
+      setProblem(pendingRecentRestore.current);
+      pendingRecentRestore.current = null;
+      return;
+    }
     const cached = pendingRestore.current;
     pendingRestore.current = null;
-    if (cached?.challengeId === challenge.challenge_id) {
-      try {
-        const restored = ProblemState.fromMoves(
-          challenge.challenge_id,
-          initial,
-          cached.operations,
-          `${challenge.challenge_id} / restored`,
-        ).viewStep(cached.viewedStep);
-        setProblem(restored);
-        return;
-      } catch {
-        // Ignore a stale session after data or move-spec changes.
-      }
+    const compact = restoreCompactSession(initial, challenge.challenge_id, cached);
+    if (compact) {
+      setProblem(compact);
+      return;
     }
-    setProblem(ProblemState.create(challenge.challenge_id, initial));
+    if (!cached && !attemptedRecentRestore.current && data) {
+      attemptedRecentRestore.current = true;
+      let cancelled = false;
+      restoreRecentSession((challengeId) => {
+        const entry = data.challenges.find((item) => item.challenge_id === challengeId);
+        const presentation = entry && data.presentations.get(entry.presentation_id);
+        return presentation && entry?.move_spec_version === "ac-r2-v1"
+          ? asPresentation(presentation as readonly [readonly number[], readonly number[]])
+          : undefined;
+      })
+        .then((restored) => {
+          if (cancelled) return;
+          if (!restored) {
+            setProblem(RouteSession.create(challenge.challenge_id, initial));
+            return;
+          }
+          if (restored.challengeId === selected) setProblem(restored);
+          else {
+            pendingRecentRestore.current = restored;
+            setSelected(restored.challengeId);
+          }
+        })
+        .catch(() => {
+          setNotice("IndexedDB 恢复失败");
+          setProblem(RouteSession.create(challenge.challenge_id, initial));
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setProblem(RouteSession.create(challenge.challenge_id, initial));
   }, [selected, data]);
   useEffect(() => {
     if (problem) {
-      const cached = saveCurrentSession({
-        challengeId: problem.workspace.challengeId,
-        operations: [...problem.operations],
-        viewedStep: problem.viewedPath.length - 1,
-      });
+      const cached = problem.saveSync();
       if (!cached) setNotice("当前题目缓存失败");
       const timer = setTimeout(
-        () => saveWorkspace(problem.workspace).catch(() => setNotice("IndexedDB 自动保存失败")),
+        () => saveWorkspace(problem.snapshot()).catch(() => setNotice("IndexedDB 自动保存失败")),
         250,
       );
       return () => clearTimeout(timer);
     }
   }, [problem]);
-  const node = problem?.viewedNode,
-    path = problem?.viewedPath ?? [],
-    routeNodes = problem ? [...problem.nodes].reverse() : [],
+  const node = problem?.viewedStep,
+    path = problem?.viewedRoute ?? [],
+    routeNodes = problem ? [...problem.route].reverse() : [],
     candidates = useMemo(() => (node ? deriveMoveCandidates(node.state) : []), [node]);
   function selectNode(id: string) {
-    if (!problem || id === problem.workspace.selectedId) return;
+    if (!problem || id === problem.selectedStepId) return;
     setHovered(null);
     setProblem(problem.view(id));
   }
@@ -146,30 +173,16 @@ export function App() {
   }
   async function importTxt(file: File) {
     if (!challenge || !initial) return;
-    const parsed = parseSubmission(await file.text());
-    if (!parsed.ok) return setNotice(`第 ${parsed.lineNumber ?? "?"} 行：${parsed.detail}`);
-    const record = parsed.records.find((r) => r.challengeId === challenge.challenge_id);
-    if (!record || !Array.isArray(record.moves)) return setNotice("文件中没有当前题目的路径");
-    let next: ProblemState;
-    try {
-      next = ProblemState.fromMoves(
-        challenge.challenge_id,
-        initial,
-        record.moves,
-        `${challenge.challenge_id} / imported`,
-      );
-    } catch (error) {
-      if (error instanceof RangeError) return setNotice("导入路径只能包含 move 0–13");
-      throw error;
-    }
-    setProblem(next);
-    setNotice(`已按顺序导入 ${record.moves.length} 步`);
+    const imported = importRouteTxt(await file.text(), challenge.challenge_id, initial);
+    if (!imported.session) return setNotice(imported.error ?? "导入失败");
+    setProblem(imported.session);
+    setNotice(`已按顺序导入 ${imported.session.stepCount} 步`);
   }
   function useSolution(solution: PreparedSolution) {
     if (!initial || !Array.isArray(solution.moves)) return;
     try {
       setProblem(
-        ProblemState.fromMoves(selected, initial, solution.moves, `${selected} / ${solution.file}`),
+        RouteSession.fromMoves(selected, initial, solution.moves, `${selected} / ${solution.file}`),
       );
     } catch (error) {
       if (error instanceof RangeError) return setNotice("本地路线包含 move 0–13 以外的操作");
@@ -178,15 +191,12 @@ export function App() {
   }
   function validateAndExport() {
     if (!problem || !initial) return;
-    const result = validateCertificate(initial, problem.operations, data!.meta.limits);
-    if (!result.ok)
+    const exported = problem.export(initial, data!.meta.limits);
+    if (!exported.ok)
       return setNotice(
-        `验证失败：${result.code}${result.moveIndex == null ? "" : `（第 ${result.moveIndex + 1} 步）`}`,
+        `验证失败：${exported.validation.code}${exported.validation.moveIndex == null ? "" : `（第 ${exported.validation.moveIndex + 1} 步）`}`,
       );
-    download(
-      `${selected}.txt`,
-      exportSubmission(selected, [...problem.operations], problem.workspace.name),
-    );
+    download(`${selected}.txt`, exported.text!);
     setNotice(`验证通过：已导出 ${problem.operations.length} 步`);
   }
   if (!data)
@@ -349,11 +359,7 @@ export function App() {
           </button>
         </section>
         {problem && (
-          <RouteList
-            nodes={routeNodes}
-            selectedId={problem.workspace.selectedId}
-            onSelect={selectNode}
-          />
+          <RouteList nodes={routeNodes} selectedId={problem.selectedStepId} onSelect={selectNode} />
         )}
         <section className="known">
           <div className="section-title">
@@ -375,7 +381,7 @@ export function App() {
       {showChecker && problem && (
         <StepChecker
           path={path}
-          selectedId={problem.workspace.selectedId}
+          selectedId={problem.selectedStepId}
           onSelect={selectNode}
           onClose={() => setShowChecker(false)}
         />

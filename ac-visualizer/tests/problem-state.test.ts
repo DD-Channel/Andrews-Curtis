@@ -20,8 +20,19 @@ describe("ProblemState", () => {
     expect(problem.stepCount).toBe(3);
     expect(problem.stateAt(0)).toEqual(initial);
     expect(problem.stateAt(2)).toEqual(applyMove(applyMove(initial, 0), 2));
-    expect(problem.viewStep(1).viewedNode.state).toEqual(applyMove(initial, 0));
+    expect(problem.viewStep(1).viewedStep.state).toEqual(applyMove(initial, 0));
     expect(() => problem.stateAt(4)).toThrow(RangeError);
+  });
+
+  it("exports the tail even while a historical step is viewed", () => {
+    const solved = ProblemState.fromMoves("ac-test", [[1], [2]], []);
+    const exported = solved.viewStep(0).export([[1], [2]], {
+      max_path_length: 10,
+      max_total_relator_length: 10,
+      max_work: 100,
+    });
+    expect(exported).toMatchObject({ ok: true, validation: { length: 0 } });
+    expect(exported.text).toContain("ac-test: []");
   });
 
   it("permits historical viewing but only appends at the tail", () => {

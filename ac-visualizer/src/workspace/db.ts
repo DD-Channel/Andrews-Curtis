@@ -18,3 +18,4 @@ class WorkspaceDB extends Dexie {
 export const db = new WorkspaceDB();
 export const saveWorkspace = (workspace: Workspace) => db.workspaces.put(workspace);
 export const loadWorkspace = (id: string) => db.workspaces.get(id);
+export const loadMostRecentWorkspace = () => db.workspaces.orderBy("updatedAt").last();

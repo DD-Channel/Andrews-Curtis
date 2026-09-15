@@ -1,12 +1,12 @@
 import { deriveMoveCandidates } from "../application/move-candidates";
-import type { RouteNode } from "../workspace/model";
+import type { RouteStep } from "../application/route-session";
 import { EffectBadge, MoveTag, TokenWord, generatorText } from "./primitives";
 export function RouteList({
   nodes,
   selectedId,
   onSelect,
 }: {
-  nodes: readonly RouteNode[];
+  nodes: readonly RouteStep[];
   selectedId: string;
   onSelect(id: string): void;
 }) {
