@@ -59,7 +59,9 @@ solvers/rust-bfs/target/release/acc-bfs \
 The `coverage-100` preset runs the fixed quick, standard, and deep budgets in
 that order and stops each challenge at its first solution. For smaller tests
 omit the preset and use `--beam-width`, `--macro-depth`,
-`--max-word-length`, `--restarts`, `--seed`, and `--target-ball-depth`.
+`--max-word-length`, `--restarts`, `--seed`, `--target-ball-depth`, and
+`--target-ball-max-word-length`. The latter accepts `auto` (the default) or an
+explicit numeric bound and is independent of the forward beam limit.
 `--shorten-window` accepts 6 through 12 (values are clamped to that range).
 
 Use `--mode find-any` to let hybrid beam finish as soon as both ordered
@@ -71,11 +73,14 @@ independent-suffix and exact target-ball closure. With `coverage-100`, an
 explicit depth overrides every stage. `find-any` is not supported by
 `exact-bfs`. See [the full requirements](docs/FIND_ANY_MODE.md).
 
-Target balls use a shortest-path DAG in the configured maximum-word-length
-graph, with 2-bit packed, interned words, one parent edge per state, and a
-14-bit mask of every optimal next move. Persist and reuse them across runs with
-`--target-ball-cache DIR`; files are named by their effective depth and maximum
-word length. They are configuration- and structure-checked when loaded. A
+Target balls use a shortest-path DAG with 2-bit packed, interned words, one
+parent edge per state, and a 14-bit mask of every optimal next move. By default,
+the builder derives a conservative length bound from the target depth and the
+atomic move semantics, so no state within that depth is pruned. Persist and
+reuse them across runs with `--target-ball-cache DIR`; complete files are named
+`target-dN-complete.bin.zst`, while explicitly bounded files use
+`target-dN-wM.bin.zst`. They are configuration- and structure-checked when
+loaded. A
 table can also be built or inspected independently:
 
 Target mode uses depth 7 by default in custom and all `coverage-100` stages.
@@ -84,10 +89,10 @@ target side unless that option is supplied explicitly.
 
 ```sh
 solvers/rust-bfs/target/release/target-table build \
-  --depth 6 --max-word-length 24 \
-  --output runs/target-tables/target-d6-w24.bin.zst
+  --depth 7 --max-word-length auto \
+  --output runs/target-tables/target-d7-complete.bin.zst
 solvers/rust-bfs/target/release/target-table inspect \
-  --input runs/target-tables/target-d6-w24.bin.zst
+  --input runs/target-tables/target-d7-complete.bin.zst
 ```
 
 See [the compression design](docs/TARGET_BALL_COMPRESSION.md) for evidence

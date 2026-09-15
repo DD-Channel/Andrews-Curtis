@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{INVERSE_MOVE, State, apply_move, replay};
 
-const FORMAT: &str = "acc-target-table-v1";
+const FORMAT: &str = "acc-target-table-v2";
 const MOVE_SPEC: &str = "ac-r2-v1";
 const NONE: u32 = u32::MAX;
 
@@ -84,9 +84,13 @@ pub struct TargetTable {
     move_spec_version: String,
     depth: u8,
     max_word_length: usize,
+    complete_depth_ball: bool,
     words: Vec<PackedWord>,
     entries: Vec<Entry>,
     layer_counts: Vec<u64>,
+    layer_max_word_lengths: Vec<usize>,
+    layer_max_total_lengths: Vec<usize>,
+    length_pruned_edges_by_source_layer: Vec<u64>,
     #[serde(skip)]
     index: Vec<IndexEntry>,
 }
@@ -97,9 +101,14 @@ pub struct TargetTableStats {
     pub move_spec_version: String,
     pub depth: u8,
     pub max_word_length: usize,
+    pub complete_depth_ball: bool,
     pub states: usize,
     pub unique_words: usize,
     pub layer_counts: Vec<u64>,
+    pub layer_max_word_lengths: Vec<usize>,
+    pub layer_max_total_lengths: Vec<usize>,
+    pub length_pruned_edges_by_source_layer: Vec<u64>,
+    pub states_touching_boundary: usize,
     pub packed_letter_bytes: usize,
     pub entries_with_multiple_optimal_moves: usize,
     pub shortest_scope: String,
@@ -206,7 +215,47 @@ fn state_hash(state: &State) -> u64 {
 }
 
 impl TargetTable {
+    /// Conservative maximum individual-relator length for every state at
+    /// distance at most `depth` from ([x], [y]) under ac-r2-v1.
+    pub fn complete_max_word_length(depth: u8) -> usize {
+        let mut frontier = vec![(1usize, 1usize)];
+        for _ in 0..depth {
+            let mut next = Vec::with_capacity(frontier.len() * 5);
+            for &(a, b) in &frontier {
+                next.extend([
+                    (a, b),
+                    (a.saturating_add(b), b),
+                    (a, a.saturating_add(b)),
+                    (a.saturating_add(2), b),
+                    (a, b.saturating_add(2)),
+                ]);
+            }
+            next.sort_unstable();
+            next.dedup();
+            // All transitions are monotone, so dominated pairs cannot
+            // produce a larger bound at a later depth.
+            frontier = next
+                .iter()
+                .copied()
+                .filter(|&(a, b)| {
+                    !next
+                        .iter()
+                        .any(|&(c, d)| (c >= a && d >= b) && (c > a || d > b))
+                })
+                .collect();
+        }
+        frontier.iter().map(|&(a, b)| a.max(b)).max().unwrap_or(1)
+    }
+
     pub fn build(depth: u8, max_word_length: usize) -> Self {
+        Self::build_with_scope(depth, max_word_length, false)
+    }
+
+    pub fn build_complete(depth: u8) -> Self {
+        Self::build_with_scope(depth, Self::complete_max_word_length(depth), true)
+    }
+
+    fn build_with_scope(depth: u8, max_word_length: usize, complete_depth_ball: bool) -> Self {
         let target = State::new(&[1], &[2]);
         let mut nodes = vec![BuildNode {
             state: target.clone(),
@@ -218,19 +267,22 @@ impl TargetTable {
         let mut seen = StateIndex::default();
         seen.primary.insert(state_hash(&target), 0);
         let mut queue = VecDeque::from([0u32]);
+        let mut length_pruned_edges_by_source_layer = vec![0u64; depth as usize];
         while let Some(parent) = queue.pop_front() {
             let node = &nodes[parent as usize];
             if node.distance == depth {
                 continue;
             }
             let state = node.state.clone();
-            let next_distance = node.distance + 1;
+            let source_distance = node.distance;
+            let next_distance = source_distance + 1;
             for movement in 0..14u8 {
                 let next = apply_move(&state, movement);
-                if next == state
-                    || next.max_word_len() > max_word_length
-                    || seen.find(&nodes, &next).is_some()
-                {
+                if next.max_word_len() > max_word_length {
+                    length_pruned_edges_by_source_layer[source_distance as usize] += 1;
+                    continue;
+                }
+                if next == state || seen.find(&nodes, &next).is_some() {
                     continue;
                 }
                 let index = nodes.len() as u32;
@@ -267,8 +319,15 @@ impl TargetTable {
         let mut word_ids = WordIndex::default();
         let mut entries = Vec::with_capacity(nodes.len());
         let mut layer_counts = vec![0u64; depth as usize + 1];
+        let mut layer_max_word_lengths = vec![0usize; depth as usize + 1];
+        let mut layer_max_total_lengths = vec![0usize; depth as usize + 1];
         for node in nodes {
-            layer_counts[node.distance as usize] += 1;
+            let layer = node.distance as usize;
+            layer_counts[layer] += 1;
+            layer_max_word_lengths[layer] =
+                layer_max_word_lengths[layer].max(node.state.max_word_len());
+            layer_max_total_lengths[layer] =
+                layer_max_total_lengths[layer].max(node.state.total_len());
             entries.push(Entry {
                 r0: word_ids.intern(&mut words, node.state.r0()),
                 r1: word_ids.intern(&mut words, node.state.r1()),
@@ -283,9 +342,13 @@ impl TargetTable {
             move_spec_version: MOVE_SPEC.into(),
             depth,
             max_word_length,
+            complete_depth_ball,
             words,
             entries,
             layer_counts,
+            layer_max_word_lengths,
+            layer_max_total_lengths,
+            length_pruned_edges_by_source_layer,
             index: Vec::new(),
         };
         table.rebuild_index();
@@ -368,22 +431,42 @@ impl TargetTable {
         self.max_word_length
     }
 
+    pub fn is_complete_depth_ball(&self) -> bool {
+        self.complete_depth_ball
+    }
+
     pub fn stats(&self) -> TargetTableStats {
         TargetTableStats {
             format: self.format.clone(),
             move_spec_version: self.move_spec_version.clone(),
             depth: self.depth,
             max_word_length: self.max_word_length,
+            complete_depth_ball: self.complete_depth_ball,
             states: self.entries.len(),
             unique_words: self.words.len(),
             layer_counts: self.layer_counts.clone(),
+            layer_max_word_lengths: self.layer_max_word_lengths.clone(),
+            layer_max_total_lengths: self.layer_max_total_lengths.clone(),
+            length_pruned_edges_by_source_layer: self.length_pruned_edges_by_source_layer.clone(),
+            states_touching_boundary: self
+                .entries
+                .iter()
+                .filter(|entry| {
+                    self.words[entry.r0 as usize].len as usize == self.max_word_length
+                        || self.words[entry.r1 as usize].len as usize == self.max_word_length
+                })
+                .count(),
             packed_letter_bytes: self.words.iter().map(|word| word.bytes.len()).sum(),
             entries_with_multiple_optimal_moves: self
                 .entries
                 .iter()
                 .filter(|entry| entry.optimal_move_mask.count_ones() > 1)
                 .count(),
-            shortest_scope: "bounded_max_word_length".into(),
+            shortest_scope: if self.complete_depth_ball {
+                "exact_shortest".into()
+            } else {
+                "bounded_max_word_length".into()
+            },
         }
     }
 
@@ -391,7 +474,12 @@ impl TargetTable {
         if self.entries.is_empty()
             || self.words.is_empty()
             || self.layer_counts.len() != self.depth as usize + 1
+            || self.layer_max_word_lengths.len() != self.depth as usize + 1
+            || self.layer_max_total_lengths.len() != self.depth as usize + 1
+            || self.length_pruned_edges_by_source_layer.len() != self.depth as usize
             || self.layer_counts.iter().sum::<u64>() != self.entries.len() as u64
+            || (self.complete_depth_ball
+                && self.max_word_length != Self::complete_max_word_length(self.depth))
         {
             return Err("invalid target-table dimensions".into());
         }
@@ -401,6 +489,8 @@ impl TargetTable {
             }
         }
         let mut observed_layers = vec![0u64; self.layer_counts.len()];
+        let mut observed_max_words = vec![0usize; self.layer_counts.len()];
+        let mut observed_max_totals = vec![0usize; self.layer_counts.len()];
         for (index, entry) in self.entries.iter().enumerate() {
             if entry.r0 as usize >= self.words.len()
                 || entry.r1 as usize >= self.words.len()
@@ -409,7 +499,12 @@ impl TargetTable {
             {
                 return Err("invalid target-table entry".into());
             }
-            observed_layers[entry.distance as usize] += 1;
+            let layer = entry.distance as usize;
+            observed_layers[layer] += 1;
+            let r0_len = self.words[entry.r0 as usize].len as usize;
+            let r1_len = self.words[entry.r1 as usize].len as usize;
+            observed_max_words[layer] = observed_max_words[layer].max(r0_len.max(r1_len));
+            observed_max_totals[layer] = observed_max_totals[layer].max(r0_len + r1_len);
             if index == 0 {
                 if entry.parent != NONE
                     || entry.movement != u8::MAX
@@ -434,7 +529,10 @@ impl TargetTable {
                 }
             }
         }
-        if observed_layers != self.layer_counts {
+        if observed_layers != self.layer_counts
+            || observed_max_words != self.layer_max_word_lengths
+            || observed_max_totals != self.layer_max_total_lengths
+        {
             return Err("target-table layer counts mismatch".into());
         }
         if self.state(0) != State::new(&[1], &[2]) {
@@ -528,6 +626,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn complete_length_bound_tracks_atomic_move_growth() {
+        assert_eq!(TargetTable::complete_max_word_length(0), 1);
+        assert_eq!(TargetTable::complete_max_word_length(1), 3);
+        assert_eq!(TargetTable::complete_max_word_length(7), 47);
+        let table = TargetTable::build_complete(3);
+        assert!(table.is_complete_depth_ball());
+        assert_eq!(table.stats().shortest_scope, "exact_shortest");
     }
 
     #[test]

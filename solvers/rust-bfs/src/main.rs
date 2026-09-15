@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use acc_bfs::hybrid::{
-    HybridConfig, HybridOptions, SearchMode, TargetBallPolicy, build_target_ball,
-    hybrid_beam_with_target,
+    HybridConfig, HybridOptions, SearchMode, TargetBallBoundary, TargetBallPolicy,
+    build_target_ball, hybrid_beam_with_target,
 };
 use acc_bfs::shorten::shorten_path;
 use acc_bfs::target_table::TargetTable;
@@ -37,6 +37,7 @@ struct Stage {
     max_word: usize,
     restarts: u16,
     target_depth: Option<u8>,
+    target_boundary: TargetBallBoundary,
 }
 struct Args {
     manifest: String,
@@ -56,6 +57,7 @@ struct Args {
     restarts: Option<u16>,
     seed: u64,
     target_ball_depth: Option<u8>,
+    target_ball_max_word_length: TargetBallBoundary,
     target_ball_cache: Option<PathBuf>,
     shorten_window: usize,
     checkpoint_dir: Option<PathBuf>,
@@ -89,6 +91,7 @@ fn parse_args() -> Args {
         restarts: None,
         seed: 0,
         target_ball_depth: None,
+        target_ball_max_word_length: TargetBallBoundary::Complete,
         target_ball_cache: None,
         shorten_window: 12,
         checkpoint_dir: None,
@@ -130,6 +133,14 @@ fn parse_args() -> Args {
             "--target-ball-depth" => {
                 a.target_ball_depth =
                     Some(value(&raw, &mut i, "--target-ball-depth").parse().unwrap())
+            }
+            "--target-ball-max-word-length" => {
+                let raw = value(&raw, &mut i, "--target-ball-max-word-length");
+                a.target_ball_max_word_length = if raw == "auto" {
+                    TargetBallBoundary::Complete
+                } else {
+                    TargetBallBoundary::Explicit(raw.parse().unwrap())
+                };
             }
             "--target-ball-cache" => {
                 a.target_ball_cache = Some(value(&raw, &mut i, "--target-ball-cache").into())
@@ -185,6 +196,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 } else {
                     Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
+                target_boundary: a.target_ball_max_word_length,
             },
             Stage {
                 name: "standard",
@@ -197,6 +209,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 } else {
                     Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
+                target_boundary: a.target_ball_max_word_length,
             },
             Stage {
                 name: "deep",
@@ -209,6 +222,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 } else {
                     Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
+                target_boundary: a.target_ball_max_word_length,
             },
         ]
     } else {
@@ -223,6 +237,7 @@ fn stages(a: &Args) -> Vec<Stage> {
             } else {
                 Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
             },
+            target_boundary: a.target_ball_max_word_length,
         }]
     }
 }
@@ -260,7 +275,7 @@ fn solve_challenge(
     a: &Args,
     manifest_hash: &str,
     stages: &[Stage],
-    target_balls: &HashMap<(u8, usize), Arc<TargetBall>>,
+    target_balls: &HashMap<(u8, TargetBallBoundary), Arc<TargetBall>>,
 ) -> Result<ChallengeResult, String> {
     let id = &challenge.challenge_id;
     if challenge.move_spec_version != "ac-r2-v1" {
@@ -300,7 +315,7 @@ fn solve_challenge(
             let ball = match stage.target_depth {
                 Some(depth) => Some(
                     target_balls
-                        .get(&(depth, stage.max_word))
+                        .get(&(depth, stage.target_boundary))
                         .ok_or_else(|| "missing prebuilt target ball".to_string())?
                         .as_ref(),
                 ),
@@ -320,7 +335,12 @@ fn solve_challenge(
                     },
                     target_ball: stage
                         .target_depth
-                        .map_or(TargetBallPolicy::Disabled, TargetBallPolicy::Enabled),
+                        .map_or(TargetBallPolicy::Disabled, |depth| {
+                            TargetBallPolicy::Enabled {
+                                depth,
+                                boundary: stage.target_boundary,
+                            }
+                        }),
                     max_expanded: a.max_expanded,
                     time_limit_millis: a.time_limit.map(|s| (s * 1000.0) as u64),
                 };
@@ -455,16 +475,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if a.algorithm == "hybrid-beam" {
         for stage in &stages {
             if let Some(depth) = stage.target_depth {
-                let key = (depth, stage.max_word);
+                let key = (depth, stage.target_boundary);
                 if target_balls.contains_key(&key) {
                     continue;
                 }
                 let cache = a.target_ball_cache.as_ref().map(|directory| {
-                    directory.join(format!("target-d{}-w{}.bin.zst", key.0, key.1))
+                    let suffix = match key.1 {
+                        TargetBallBoundary::Complete => "complete".to_string(),
+                        TargetBallBoundary::Explicit(max_word) => format!("w{max_word}"),
+                    };
+                    directory.join(format!("target-d{}-{suffix}.bin.zst", key.0))
                 });
                 let table = if let Some(path) = cache.as_ref().filter(|path| path.exists()) {
                     let table = TargetTable::load(path)?;
-                    if table.depth() != key.0 || table.max_word_length() != key.1 {
+                    let matches = table.depth() == key.0
+                        && match key.1 {
+                            TargetBallBoundary::Complete => table.is_complete_depth_ball(),
+                            TargetBallBoundary::Explicit(max_word) => {
+                                !table.is_complete_depth_ball()
+                                    && table.max_word_length() == max_word
+                            }
+                        };
+                    if !matches {
                         return Err(format!(
                             "target table configuration mismatch: {}",
                             path.display()

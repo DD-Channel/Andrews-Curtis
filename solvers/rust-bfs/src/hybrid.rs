@@ -24,7 +24,16 @@ pub enum SearchMode {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum TargetBallPolicy {
     Disabled,
-    Enabled(u8),
+    Enabled {
+        depth: u8,
+        boundary: TargetBallBoundary,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub enum TargetBallBoundary {
+    Complete,
+    Explicit(usize),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -294,8 +303,11 @@ pub fn substitution_successors(state: &State) -> Vec<(State, Vec<u8>)> {
         .collect()
 }
 
-pub fn build_target_ball(depth: u8, max_word: usize) -> TargetTable {
-    TargetTable::build(depth, max_word)
+pub fn build_target_ball(depth: u8, boundary: TargetBallBoundary) -> TargetTable {
+    match boundary {
+        TargetBallBoundary::Complete => TargetTable::build_complete(depth),
+        TargetBallBoundary::Explicit(max_word) => TargetTable::build(depth, max_word),
+    }
 }
 
 fn splitmix(mut x: u64) -> u64 {
@@ -421,9 +433,7 @@ fn load_checkpoint(path: &Path, options: &HybridOptions) -> Result<Checkpoint, S
 pub fn hybrid_beam(initial: State, options: &HybridOptions) -> Result<HybridResult, String> {
     let ball = match options.config.target_ball {
         TargetBallPolicy::Disabled => None,
-        TargetBallPolicy::Enabled(depth) => {
-            Some(build_target_ball(depth, options.config.max_word_length))
-        }
+        TargetBallPolicy::Enabled { depth, boundary } => Some(build_target_ball(depth, boundary)),
     };
     hybrid_beam_with_target(initial, options, ball.as_ref())
 }
@@ -435,10 +445,20 @@ pub fn hybrid_beam_with_target(
 ) -> Result<HybridResult, String> {
     let started = Instant::now();
     let cfg = &options.config;
-    if !matches!(
-        (cfg.target_ball, ball),
-        (TargetBallPolicy::Disabled, None) | (TargetBallPolicy::Enabled(_), Some(_))
-    ) {
+    let target_matches = match (cfg.target_ball, ball) {
+        (TargetBallPolicy::Disabled, None) => true,
+        (TargetBallPolicy::Enabled { depth, boundary }, Some(table)) => {
+            table.depth() == depth
+                && match boundary {
+                    TargetBallBoundary::Complete => table.is_complete_depth_ball(),
+                    TargetBallBoundary::Explicit(max_word) => {
+                        !table.is_complete_depth_ball() && table.max_word_length() == max_word
+                    }
+                }
+        }
+        _ => false,
+    };
+    if !target_matches {
         return Err("target ball does not match configured policy".into());
     }
     let (normalized, prefix) = normalize(initial.clone());
@@ -695,7 +715,10 @@ mod tests {
             max_word_length: 8,
             seed: 0,
             mode: SearchMode::Target,
-            target_ball: TargetBallPolicy::Enabled(1),
+            target_ball: TargetBallPolicy::Enabled {
+                depth: 1,
+                boundary: TargetBallBoundary::Complete,
+            },
             max_expanded: 1,
             time_limit_millis: None,
         };
@@ -779,7 +802,10 @@ mod tests {
             max_word_length: 12,
             seed: 7,
             mode: SearchMode::Target,
-            target_ball: TargetBallPolicy::Enabled(0),
+            target_ball: TargetBallPolicy::Enabled {
+                depth: 0,
+                boundary: TargetBallBoundary::Complete,
+            },
             max_expanded: 100,
             time_limit_millis: None,
         };
