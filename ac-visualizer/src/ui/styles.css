@@ -760,6 +760,13 @@ button {
   gap: 4px;
   white-space: nowrap;
 }
+.workbench-main .move-tag,
+.workbench-main .effect-badge,
+.workbench-main .cancellation-badge {
+  min-height: 22px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
 .cancellation-badge.no-cancellations {
   background: var(--effect-same);
 }
@@ -862,6 +869,11 @@ button {
 .generator-token.dense.cancelling {
   outline-width: 3px;
   box-shadow: none;
+}
+.workbench-main .generator-token.dense {
+  --token-size: 15px;
+  height: 18px;
+  border-radius: 3px;
 }
 .generator-token.dense::before,
 .generator-token.dense::after,
@@ -987,13 +999,13 @@ button {
   box-shadow: none;
 }
 .conjugation-preview-word.dense {
-  --token-size: 11px;
+  --token-size: 15px;
   gap: 0;
   padding-block: 3px;
 }
 .conjugation-preview-word.dense > .token-ellipsis {
-  height: 14px;
-  font-size: 9px;
+  height: 18px;
+  font-size: 10px;
 }
 .move-preview.wide-preview {
   width: 90vw;
@@ -1045,7 +1057,7 @@ button {
 .conjugation-controls .candidate small {
   align-self: center;
   color: #5f675d;
-  font-size: 9px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .conjugation-controls .candidate > .token-word,
@@ -1079,7 +1091,7 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
   font:
-    10px "Cambria Math",
+    12px "Cambria Math",
     Georgia,
     serif;
 }
@@ -1106,7 +1118,7 @@ button {
   grid-column: 1;
   color: #596158;
   font:
-    700 11px "Cambria Math",
+    700 12px "Cambria Math",
     Georgia,
     serif;
   position: relative;
@@ -1141,7 +1153,7 @@ button {
   grid-column: 1;
   grid-row: 3;
   color: #596158;
-  font-size: 9px;
+  font-size: 11px;
 }
 .multiplication-join > .boundary-result {
   grid-column: 2 / 4;
@@ -1181,8 +1193,8 @@ button {
   padding-block: 3px;
 }
 .multiplication-join.dense .token-ellipsis {
-  width: 12px;
-  font-size: 10px;
+  width: 16px;
+  font-size: 11px;
 }
 .sr-only {
   position: absolute;

@@ -20,10 +20,17 @@ test("multiplication status outlines have room in compact and hover views", asyn
     }),
   );
   expect(new Set(tagBoxes.map(({ height }) => height)).size).toBe(1);
+  expect(tagBoxes[0].height).toBe(22);
   for (const box of tagBoxes) {
     expect(box.paddingTop).toBe(box.paddingBottom);
     expect(box.paddingLeft).toBe(box.paddingRight);
   }
+  expect(
+    await candidate
+      .locator(".generator-token.dense")
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().width),
+  ).toBe(15);
   for (const token of [
     candidate.locator(".generator-token.cancelling").first(),
     page.locator(".move-preview .generator-token.cancelling").first(),
@@ -117,6 +124,12 @@ test("direct moves, branching, checker, export validation, and ring preference",
   await expect(page.getByRole("heading", { name: "步骤检查器" })).not.toBeVisible();
   await page.getByRole("button", { name: "检查并导出" }).click();
   await expect(page.getByText(/验证失败：E_NOT_TARGET/)).toBeVisible();
+  expect(
+    await page
+      .locator(".route-panel .generator-token.dense")
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().width),
+  ).toBe(11);
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect(page.getByRole("button", { name: "检查并导出" })).toBeVisible();
   await page.setViewportSize({ width: 760, height: 900 });
