@@ -21,7 +21,7 @@ pnpm build
 pnpm format:check
 ```
 
-`predev` and `prebuild` run the offline data preparation step automatically. Workspaces are versioned and autosaved in the browser's IndexedDB; they never write repository files.
+`predev` and `prebuild` run the offline data preparation step automatically. The current challenge and compact linear route are written synchronously to localStorage so an immediate refresh does not lose a move. A complete versioned workspace is also autosaved to IndexedDB and the most recent valid record is used as a fallback. Existing localStorage v1 and IndexedDB v2 records remain readable; malformed, stale, or cross-challenge records fall back to the challenge's initial presentation. Browser persistence never writes repository files.
 
 ## Data lifecycle
 
@@ -45,6 +45,12 @@ Generated files are stable, compact JSON collections:
 - `training.json`: 424 replay-verified AC training certificates;
 - `solutions.json`: local certificates, verifier result, and provenance;
 - `move-specs.json`: frozen move metadata needed by the app.
+
+The runtime Dataset module validates the file schemas, generator alphabet, and all challenge/presentation/solution references before exposing domain-shaped challenge queries to the UI. It also independently replays every local AC route marked verified; Stable AC records remain metadata-only and read-only.
+
+## Certificate trust chain
+
+TXT parsing, all 14 rank-2 moves, target checking, path length, peak relator length, and work limits share one TypeScript certificate module in the data adapter and browser export path. Browser export always checks the complete route tail even when a historical step is being viewed. The TypeScript implementation is calibrated by every applicable `ac-r2-v1` vector in the official `golden_vectors.json`, but the repository's Python verifier remains authoritative for competition acceptance.
 
 ## Formatting
 

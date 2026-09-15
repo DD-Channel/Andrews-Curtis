@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { deriveMoveCandidates } from "../application/move-candidates";
-import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
-import { loadData, type PreparedSolution } from "../data/runtime";
+import { exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
+import { loadData, type ChallengeKind, type KnownRoute } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
 import { loadCurrentSession } from "../workspace/current-session";
 import {
@@ -29,7 +29,7 @@ export function App() {
     pendingRecentRestore = useRef<RouteSession | null>(null);
   const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null),
     [query, setQuery] = useState(""),
-    [kind, setKind] = useState("all"),
+    [kind, setKind] = useState<ChallengeKind>("all"),
     [selected, setSelected] = useState(initialSession?.challengeId ?? "ac-00001");
   const [problem, setProblem] = useState<RouteSession | null>(null),
     [showChecker, setShowChecker] = useState(false),
@@ -59,65 +59,42 @@ export function App() {
     window.addEventListener("keydown", clear);
     return () => window.removeEventListener("keydown", clear);
   }, []);
-  const locallySolved = useMemo(
-    () =>
-      new Set(data?.solutions.filter((s) => s.verification.ok === true).map((s) => s.challenge_id)),
-    [data],
-  );
-  const challenges = useMemo(
-    () =>
-      data?.challenges.filter(
-        (c) =>
-          (kind === "all" ||
-            (kind === "local" && locallySolved.has(c.challenge_id)) ||
-            (kind === "ac" && c.move_spec_version === "ac-r2-v1") ||
-            (kind === "sac" && c.move_spec_version === "sac-r8-v1")) &&
-          c.challenge_id.includes(query.trim().toLowerCase()),
-      ) ?? [],
-    [data, query, kind, locallySolved],
-  );
+  const challenges = useMemo(() => data?.find(query, kind) ?? [], [data, query, kind]);
   const virtual = useVirtualizer({
     count: challenges.length,
     getScrollElement: () => listRef.current,
     estimateSize: () => 58,
     overscan: 8,
   });
-  const challenge = data?.challenges.find((c) => c.challenge_id === selected),
-    rawInitial = challenge && data?.presentations.get(challenge.presentation_id),
-    initial =
-      rawInitial && challenge?.move_spec_version === "ac-r2-v1"
-        ? asPresentation(rawInitial as readonly [readonly number[], readonly number[]])
-        : undefined;
-  const solutions = data?.solutions.filter((s) => s.challenge_id === selected) ?? [];
+  const challenge = data?.challenge(selected),
+    initial = challenge?.moveSpecVersion === "ac-r2-v1" ? challenge.presentation : undefined;
+  const solutions = challenge?.knownRoutes ?? [];
   useEffect(() => {
     if (!challenge || !initial) return setProblem(null);
-    if (pendingRecentRestore.current?.challengeId === challenge.challenge_id) {
+    if (pendingRecentRestore.current?.challengeId === challenge.id) {
       setProblem(pendingRecentRestore.current);
       pendingRecentRestore.current = null;
       return;
     }
     const cached = pendingRestore.current;
     pendingRestore.current = null;
-    const compact = restoreCompactSession(initial, challenge.challenge_id, cached);
+    const compact = restoreCompactSession(initial, challenge.id, cached);
     if (compact) {
       setProblem(compact);
       return;
     }
     if (!cached && !attemptedRecentRestore.current && data) {
       attemptedRecentRestore.current = true;
-      setProblem(RouteSession.create(challenge.challenge_id, initial));
+      setProblem(RouteSession.create(challenge.id, initial));
       let cancelled = false;
       restoreRecentSession((challengeId) => {
-        const entry = data.challenges.find((item) => item.challenge_id === challengeId);
-        const presentation = entry && data.presentations.get(entry.presentation_id);
-        return presentation && entry?.move_spec_version === "ac-r2-v1"
-          ? asPresentation(presentation as readonly [readonly number[], readonly number[]])
-          : undefined;
+        const entry = data.challenge(challengeId);
+        return entry?.moveSpecVersion === "ac-r2-v1" ? entry.presentation : undefined;
       })
         .then((restored) => {
           if (cancelled) return;
           if (!restored) {
-            setProblem(RouteSession.create(challenge.challenge_id, initial));
+            setProblem(RouteSession.create(challenge.id, initial));
             return;
           }
           if (restored.challengeId === selected) setProblem(restored);
@@ -128,13 +105,13 @@ export function App() {
         })
         .catch(() => {
           setNotice("IndexedDB 恢复失败");
-          setProblem(RouteSession.create(challenge.challenge_id, initial));
+          setProblem(RouteSession.create(challenge.id, initial));
         });
       return () => {
         cancelled = true;
       };
     }
-    setProblem(RouteSession.create(challenge.challenge_id, initial));
+    setProblem(RouteSession.create(challenge.id, initial));
   }, [selected, data]);
   useEffect(() => {
     if (problem) {
@@ -157,7 +134,7 @@ export function App() {
     setProblem(problem.view(id));
   }
   function apply(id: MoveId) {
-    if (!problem || challenge?.move_spec_version !== "ac-r2-v1") return;
+    if (!problem || challenge?.moveSpecVersion !== "ac-r2-v1") return;
     if (!problem.isViewingTail) return setNotice("正在查看历史步骤；请先返回路线末尾再执行操作");
     setProblem(problem.append(id));
     setHovered(null);
@@ -174,13 +151,13 @@ export function App() {
   }
   async function importTxt(file: File) {
     if (!challenge || !initial) return;
-    const imported = importRouteTxt(await file.text(), challenge.challenge_id, initial);
+    const imported = importRouteTxt(await file.text(), challenge.id, initial);
     if (!imported.session) return setNotice(imported.error ?? "导入失败");
     setProblem(imported.session);
     setNotice(`已按顺序导入 ${imported.session.stepCount} 步`);
   }
-  function useSolution(solution: PreparedSolution) {
-    if (!initial || !Array.isArray(solution.moves)) return;
+  function useSolution(solution: KnownRoute) {
+    if (!initial) return;
     try {
       setProblem(
         RouteSession.fromMoves(selected, initial, solution.moves, `${selected} / ${solution.file}`),
@@ -215,15 +192,14 @@ export function App() {
         </div>
         {challenge && (
           <div className="header-problem">
-            <span>{challenge.challenge_id}</span>
+            <span>{challenge.id}</span>
             <b className={node && isTarget(node.state) ? "done" : ""}>
               {node ? (isTarget(node.state) ? "✓ 已达目标" : "目标 (x, y)") : "静态展示"}
             </b>
           </div>
         )}
         <span className="dataset">
-          {data.challenges.length.toLocaleString()} challenges · snapshot{" "}
-          {data.meta.snapshot_time ?? "offline"}
+          {data.size.toLocaleString()} challenges · snapshot {data.meta.snapshotTime ?? "offline"}
         </span>
       </header>
       <aside className="library">
@@ -244,12 +220,14 @@ export function App() {
             onChange={(e) => setQuery(e.target.value)}
           />
           <div className="tabs">
-            {[
-              ["all", "全部"],
-              ["ac", "AC"],
-              ["sac", "Stable"],
-              ["local", "本地已解"],
-            ].map(([key, label]) => (
+            {(
+              [
+                ["all", "全部"],
+                ["ac", "AC"],
+                ["sac", "Stable"],
+                ["local", "本地已解"],
+              ] satisfies readonly (readonly [ChallengeKind, string])[]
+            ).map(([key, label]) => (
               <button
                 className={kind === key ? "active" : ""}
                 onClick={() => setKind(key)}
@@ -266,18 +244,18 @@ export function App() {
               const c = challenges[item.index];
               return (
                 <button
-                  key={c.challenge_id}
-                  className={`challenge ${selected === c.challenge_id ? "selected" : ""}`}
+                  key={c.id}
+                  className={`challenge ${selected === c.id ? "selected" : ""}`}
                   style={{ transform: `translateY(${item.start}px)` }}
-                  onClick={() => setSelected(c.challenge_id)}
+                  onClick={() => setSelected(c.id)}
                 >
-                  <b>{c.challenge_id}</b>
+                  <b>{c.id}</b>
                   <span>
-                    {c.move_spec_version === "ac-r2-v1" ? "AC" : "Stable AC"} ·{" "}
+                    {c.moveSpecVersion === "ac-r2-v1" ? "AC" : "Stable AC"} ·{" "}
                     {c.status ?? "状态未刷新"}
                   </span>
-                  {locallySolved.has(c.challenge_id) && <em className="local-badge">本地</em>}
-                  {c.best_length != null && <em>best {c.best_length}</em>}
+                  {c.locallySolved && <em className="local-badge">本地</em>}
+                  {c.bestLength != null && <em>best {c.bestLength}</em>}
                 </button>
               );
             })}
@@ -286,7 +264,7 @@ export function App() {
       </aside>
       <main className="workbench-main">
         {challenge &&
-          (challenge.move_spec_version === "ac-r2-v1" ? (
+          (challenge.moveSpecVersion === "ac-r2-v1" ? (
             node && (
               <PresentationWorkbench
                 state={node.state}
@@ -303,7 +281,7 @@ export function App() {
       </main>
       <aside className="route-panel">
         <div className="route-panel-head">
-          <span className="eyebrow">{challenge?.move_spec_version}</span>
+          <span className="eyebrow">{challenge?.moveSpecVersion}</span>
           <label className="ring-toggle">
             <input
               type="checkbox"
