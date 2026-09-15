@@ -12,6 +12,21 @@ test("known routes populate step undo and redo history", async ({ page }) => {
   await page.getByRole("button", { name: "重做" }).click();
   await expect(page.locator(".route-list > button")).toHaveCount(16);
 });
+test("refresh restores the current challenge, route, and viewed step", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("搜索 challenge ID").fill("ac-00236");
+  await page.getByText("ac-00236", { exact: true }).click();
+  await page.locator(".known button").first().click();
+  await expect(page.locator(".route-list > button")).toHaveCount(16);
+  await page.locator(".route-list > button").nth(2).click();
+  await expect(page.locator(".metrics")).toContainText("路径 13");
+
+  await page.reload();
+
+  await expect(page.locator(".header-problem")).toContainText("ac-00236");
+  await expect(page.locator(".route-list > button")).toHaveCount(16);
+  await expect(page.locator(".metrics")).toContainText("路径 13");
+});
 test("multiplication status outlines have room in compact and hover views", async ({ page }) => {
   await page.goto("/");
   await page.getByPlaceholder("搜索 challenge ID").fill("ac-00005");

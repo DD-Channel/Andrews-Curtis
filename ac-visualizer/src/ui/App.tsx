@@ -5,6 +5,7 @@ import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from
 import { exportSubmission, parseSubmission } from "../domain/submission";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
+import { loadCurrentSession, saveCurrentSession } from "../workspace/current-session";
 import { ProblemState } from "../workspace/problem-state";
 import { PresentationWorkbench } from "./presentation";
 import { RouteList } from "./routes";
@@ -18,10 +19,12 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(a.href);
 }
 export function App() {
+  const [initialSession] = useState(loadCurrentSession);
+  const pendingRestore = useRef(initialSession);
   const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null),
     [query, setQuery] = useState(""),
     [kind, setKind] = useState("all"),
-    [selected, setSelected] = useState("ac-00001");
+    [selected, setSelected] = useState(initialSession?.challengeId ?? "ac-00001");
   const [problem, setProblem] = useState<ProblemState | null>(null),
     [showChecker, setShowChecker] = useState(false),
     [notice, setNotice] = useState("");
@@ -81,10 +84,33 @@ export function App() {
         : undefined;
   const solutions = data?.solutions.filter((s) => s.challenge_id === selected) ?? [];
   useEffect(() => {
-    setProblem(challenge && initial ? ProblemState.create(challenge.challenge_id, initial) : null);
+    if (!challenge || !initial) return setProblem(null);
+    const cached = pendingRestore.current;
+    pendingRestore.current = null;
+    if (cached?.challengeId === challenge.challenge_id) {
+      try {
+        const restored = ProblemState.fromMoves(
+          challenge.challenge_id,
+          initial,
+          cached.operations,
+          `${challenge.challenge_id} / restored`,
+        ).viewStep(cached.viewedStep);
+        setProblem(restored);
+        return;
+      } catch {
+        // Ignore a stale session after data or move-spec changes.
+      }
+    }
+    setProblem(ProblemState.create(challenge.challenge_id, initial));
   }, [selected, data]);
   useEffect(() => {
     if (problem) {
+      const cached = saveCurrentSession({
+        challengeId: problem.workspace.challengeId,
+        operations: [...problem.operations],
+        viewedStep: problem.viewedPath.length - 1,
+      });
+      if (!cached) setNotice("当前题目缓存失败");
       const timer = setTimeout(
         () => saveWorkspace(problem.workspace).catch(() => setNotice("IndexedDB 自动保存失败")),
         250,
