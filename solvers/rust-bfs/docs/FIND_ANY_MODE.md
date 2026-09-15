@@ -24,7 +24,7 @@
 - v1 仅支持 `--algorithm hybrid-beam --mode find-any`。
 - `--algorithm exact-bfs --mode find-any` 必须在搜索开始前以明确的参数错误退出，不得静默退化成 `target`。
 - `find-any` 默认不构造目标 BFS 球。仅当用户显式提供 `--target-ball-depth N` 时，才在 U0 oracle 之外额外启用目标球精确闭合；`N=0` 是有效显式设置，表示只包含精确目标状态。
-- 对 `--preset coverage-100 --mode find-any`，若未显式提供 `--target-ball-depth`，quick、standard、deep 三阶段的目标球深度均为 `0`，并且不分配或构造目标球。若显式提供 `N`，该值覆盖三个阶段的 preset 深度，不再使用当前的 `6/6/7`。
+- 对 `--preset coverage-100 --mode find-any`，若未显式提供 `--target-ball-depth`，quick、standard、deep 三阶段的目标球深度均为 `0`，并且不分配或构造目标球。若显式提供 `N`，该值覆盖三个阶段的 preset 深度，不再使用 target 模式当前统一的默认深度 `7`。
 - `target` 模式的 preset 和自定义运行继续采用现有目标球策略。
 
 参数帮助和错误信息应说明上述组合约束。参数验证发生在读取 checkpoint、构造目标球或启动 worker 之前。

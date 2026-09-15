@@ -16,6 +16,8 @@ use acc_bfs::target_table::TargetTable;
 use acc_bfs::{Limits, State, StopReason, bidirectional_bfs, replay};
 use serde::{Deserialize, Serialize};
 
+const DEFAULT_TARGET_BALL_DEPTH: u8 = 7;
+
 #[derive(Deserialize)]
 struct Manifest {
     manifest_hash: String,
@@ -181,7 +183,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 target_depth: if find_any {
                     a.target_ball_depth
                 } else {
-                    Some(a.target_ball_depth.unwrap_or(6))
+                    Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
             },
             Stage {
@@ -193,7 +195,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 target_depth: if find_any {
                     a.target_ball_depth
                 } else {
-                    Some(a.target_ball_depth.unwrap_or(6))
+                    Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
             },
             Stage {
@@ -205,7 +207,7 @@ fn stages(a: &Args) -> Vec<Stage> {
                 target_depth: if find_any {
                     a.target_ball_depth
                 } else {
-                    Some(a.target_ball_depth.unwrap_or(7))
+                    Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
                 },
             },
         ]
@@ -219,7 +221,7 @@ fn stages(a: &Args) -> Vec<Stage> {
             target_depth: if find_any {
                 a.target_ball_depth
             } else {
-                Some(a.target_ball_depth.unwrap_or(6))
+                Some(a.target_ball_depth.unwrap_or(DEFAULT_TARGET_BALL_DEPTH))
             },
         }]
     }

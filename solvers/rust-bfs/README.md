@@ -78,6 +78,10 @@ graph, with 2-bit packed, interned words, one parent edge per state, and a
 word length. They are configuration- and structure-checked when loaded. A
 table can also be built or inspected independently:
 
+Target mode uses depth 7 by default in custom and all `coverage-100` stages.
+Pass `--target-ball-depth N` to override it. Find-any mode remains O(1) on the
+target side unless that option is supplied explicitly.
+
 ```sh
 solvers/rust-bfs/target/release/target-table build \
   --depth 6 --max-word-length 24 \

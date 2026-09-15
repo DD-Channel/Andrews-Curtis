@@ -111,6 +111,85 @@ struct BuildNode {
     parent: u32,
     movement: u8,
     distance: u8,
+    optimal_move_mask: u16,
+}
+
+#[derive(Default)]
+struct StateIndex {
+    primary: HashMap<u64, u32>,
+    collisions: HashMap<u64, Vec<u32>>,
+}
+
+impl StateIndex {
+    fn find(&self, nodes: &[BuildNode], state: &State) -> Option<u32> {
+        let hash = state_hash(state);
+        let first = *self.primary.get(&hash)?;
+        if nodes[first as usize].state == *state {
+            return Some(first);
+        }
+        self.collisions.get(&hash).and_then(|entries| {
+            entries
+                .iter()
+                .copied()
+                .find(|&entry| nodes[entry as usize].state == *state)
+        })
+    }
+
+    fn insert(&mut self, nodes: &[BuildNode], entry: u32) {
+        let hash = state_hash(&nodes[entry as usize].state);
+        match self.primary.entry(hash) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(entry);
+            }
+            std::collections::hash_map::Entry::Occupied(_) => {
+                self.collisions.entry(hash).or_default().push(entry);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct WordIndex {
+    primary: HashMap<u64, u32>,
+    collisions: HashMap<u64, Vec<u32>>,
+}
+
+fn word_hash(word: &[i8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in (word.len() as u64).to_le_bytes() {
+        hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    for &letter in word {
+        hash = (hash ^ (letter as u8) as u64).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+impl WordIndex {
+    fn intern(&mut self, words: &mut Vec<PackedWord>, word: &[i8]) -> u32 {
+        let hash = word_hash(word);
+        if let Some(&first) = self.primary.get(&hash) {
+            if words[first as usize].matches(word) {
+                return first;
+            }
+            if let Some(entry) = self.collisions.get(&hash).and_then(|entries| {
+                entries
+                    .iter()
+                    .copied()
+                    .find(|&entry| words[entry as usize].matches(word))
+            }) {
+                return entry;
+            }
+            let entry = words.len() as u32;
+            words.push(PackedWord::new(word));
+            self.collisions.entry(hash).or_default().push(entry);
+            return entry;
+        }
+        let entry = words.len() as u32;
+        words.push(PackedWord::new(word));
+        self.primary.insert(hash, entry);
+        entry
+    }
 }
 
 fn state_hash(state: &State) -> u64 {
@@ -134,8 +213,10 @@ impl TargetTable {
             parent: NONE,
             movement: u8::MAX,
             distance: 0,
+            optimal_move_mask: 0,
         }];
-        let mut seen = HashMap::from([(target, 0u32)]);
+        let mut seen = StateIndex::default();
+        seen.primary.insert(state_hash(&target), 0);
         let mut queue = VecDeque::from([0u32]);
         while let Some(parent) = queue.pop_front() {
             let node = &nodes[parent as usize];
@@ -148,57 +229,53 @@ impl TargetTable {
                 let next = apply_move(&state, movement);
                 if next == state
                     || next.max_word_len() > max_word_length
-                    || seen.contains_key(&next)
+                    || seen.find(&nodes, &next).is_some()
                 {
                     continue;
                 }
                 let index = nodes.len() as u32;
-                seen.insert(next.clone(), index);
                 nodes.push(BuildNode {
                     state: next,
                     parent,
                     movement: INVERSE_MOVE[movement as usize],
                     distance: next_distance,
+                    optimal_move_mask: 0,
                 });
+                seen.insert(&nodes, index);
                 queue.push_back(index);
             }
         }
 
-        let mut words = Vec::<PackedWord>::new();
-        let mut word_ids = HashMap::<Vec<i8>, u32>::new();
-        let mut intern = |word: &[i8]| {
-            if let Some(&id) = word_ids.get(word) {
-                return id;
-            }
-            let id = words.len() as u32;
-            let owned = word.to_vec();
-            word_ids.insert(owned.clone(), id);
-            words.push(PackedWord::new(&owned));
-            id
-        };
-        let mut entries = Vec::with_capacity(nodes.len());
-        let mut layer_counts = vec![0u64; depth as usize + 1];
-        for node in &nodes {
-            layer_counts[node.distance as usize] += 1;
+        for entry in 1..nodes.len() {
+            let state = nodes[entry].state.clone();
+            let distance = nodes[entry].distance;
             let mut optimal_move_mask = 0u16;
-            if node.distance > 0 {
-                for movement in 0..14u8 {
-                    let next = apply_move(&node.state, movement);
-                    if seen
-                        .get(&next)
-                        .is_some_and(|&id| nodes[id as usize].distance + 1 == node.distance)
-                    {
-                        optimal_move_mask |= 1 << movement;
-                    }
+            for movement in 0..14u8 {
+                let next = apply_move(&state, movement);
+                if seen
+                    .find(&nodes, &next)
+                    .is_some_and(|id| nodes[id as usize].distance + 1 == distance)
+                {
+                    optimal_move_mask |= 1 << movement;
                 }
             }
+            nodes[entry].optimal_move_mask = optimal_move_mask;
+        }
+        drop(seen);
+
+        let mut words = Vec::<PackedWord>::new();
+        let mut word_ids = WordIndex::default();
+        let mut entries = Vec::with_capacity(nodes.len());
+        let mut layer_counts = vec![0u64; depth as usize + 1];
+        for node in nodes {
+            layer_counts[node.distance as usize] += 1;
             entries.push(Entry {
-                r0: intern(node.state.r0()),
-                r1: intern(node.state.r1()),
+                r0: word_ids.intern(&mut words, node.state.r0()),
+                r1: word_ids.intern(&mut words, node.state.r1()),
                 parent: node.parent,
                 movement: node.movement,
                 distance: node.distance,
-                optimal_move_mask,
+                optimal_move_mask: node.optimal_move_mask,
             });
         }
         let mut table = Self {
@@ -397,6 +474,44 @@ impl TargetTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_indexes_confirm_full_values_after_fingerprint_collision() {
+        let other = State::new(&[1, 2], &[2]);
+        let wanted = State::new(&[1], &[2]);
+        let nodes = vec![
+            BuildNode {
+                state: other,
+                parent: NONE,
+                movement: u8::MAX,
+                distance: 0,
+                optimal_move_mask: 0,
+            },
+            BuildNode {
+                state: wanted.clone(),
+                parent: NONE,
+                movement: u8::MAX,
+                distance: 0,
+                optimal_move_mask: 0,
+            },
+        ];
+        let hash = state_hash(&wanted);
+        let state_index = StateIndex {
+            primary: HashMap::from([(hash, 0)]),
+            collisions: HashMap::from([(hash, vec![1])]),
+        };
+        assert_eq!(state_index.find(&nodes, &wanted), Some(1));
+
+        let wanted_word = [1i8];
+        let word_hash = word_hash(&wanted_word);
+        let mut words = vec![PackedWord::new(&[2]), PackedWord::new(&wanted_word)];
+        let mut word_index = WordIndex {
+            primary: HashMap::from([(word_hash, 0)]),
+            collisions: HashMap::from([(word_hash, vec![1])]),
+        };
+        assert_eq!(word_index.intern(&mut words, &wanted_word), 1);
+        assert_eq!(words.len(), 2);
+    }
 
     #[test]
     fn distances_suffixes_and_optimal_edges_are_exact() {

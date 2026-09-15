@@ -3,6 +3,7 @@
 > 实现状态：Phase A/B 的首个版本已经实现精确 DAG、2-bit word
 > packing、word interning、单 parent、optimal move mask、版本化持久化和
 > hybrid 查表。图对称、transporter 与 U1/U2 仍是后续工作。
+> target 模式目前默认使用 depth 7；find-any 仍只在显式指定深度时构造表。
 
 ## 1. 动机
 
@@ -32,6 +33,8 @@ T = (x, y) = State([1], [2])
 | 构建墙钟时间 | 约 0.66 s |
 
 文件体积包含 metadata、word table、state entries、parent/move mask 和 zstd 压缩；`packed_letter_bytes` 只统计打包后的词正文。构建 RSS 还包含临时 BFS `State`/`HashMap`，不代表加载后的常驻表大小。
+
+将构建期 `HashMap<State, id>` 改为 fingerprint-to-id 索引后，depth-7 / max-word-24 的 2,840,527 个状态仍逐项产生相同的 layer counts、word 数和 optimal-mask 统计。碰撞时进入单独 bucket，并以完整有序状态确认，因此 fingerprint 不是正确性判据。相同机器的 release 实测由约 17.60 秒、614 MiB 峰值降为约 7.02 秒、300 MiB；最终 17 MiB 表格式不变。该数据是单次工程基线，不是跨机器性能保证。
 
 ## 2. 证据与声明分层
 
