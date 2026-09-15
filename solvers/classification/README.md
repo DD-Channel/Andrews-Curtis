@@ -38,6 +38,81 @@ MS 的 733 道由冻结时 `open=550`、`uncertified=183` 构成；424 道
 随机生成题或潜在反例。公开包明确不含组织方内部 source records，故其余来源不能
 仅凭 challenge 编号或表面相似性可靠恢复。
 
+## Baumslag–Solitar 关系结构普查
+
+`analyze_power_conjugacy.py` 对分类来源之外的一个正交句法特征进行普查。它识别
+
+```text
+b^-(n+1) a^-1 b^n a, n >= 1
+```
+
+及其关系子循环移位和整体求逆，但保留生成元方向：`x_by_y` 表示
+`x^-1 y^n x = y^(n+1)`，`y_by_x` 表示交换 `x/y` 后的关系。然后按以下互斥结构分类：
+
+| 结构标签 | presentation 数 | 含义 |
+|---|---:|---|
+| `miller-schupp-form` | 3,072 | 一个关系子为上述 BS 关系，另一个关系子满足相应稳定字母的指数和为 `±1` |
+| `paired-bs` | 35 | 两个关系子分别为交换生成元方向的 BS 关系 |
+| `none` | 7,008 | 两个关系子都不匹配本次模板 |
+
+其中 `r0_only=640`、`r1_only=2,432`、双关系命中 `35`。与公开 MS-1190 元数据精确
+重建所得的 733 个 Miller–Schupp presentation 交叉验证后，724 个属于
+`miller-schupp-form`，9 个属于 `paired-bs`。
+
+这里的 `miller-schupp-form` 只表示可以按 Miller–Schupp 公式改写的句法结构；只有
+`published_ms=true` 才表示它与公开 MS-1190 的某一行精确对应。它不能证明其生成来源。
+
+复现逐题 CSV 与汇总：
+
+```sh
+python3 solvers/classification/analyze_power_conjugacy.py \
+  --csv solvers/classification/power-conjugacy-v1-presentations.csv \
+  --summary solvers/classification/power-conjugacy-v1-summary.json
+```
+
+## 文献定理标签（literature-v1）
+
+`classify_literature_families.py` 在上述结构分类之外，只加入能够由关系词精确判定的
+充分条件。标签可以重叠，`proven_ac=true` 表示至少命中一条已实现的充分定理，并不
+表示其余题目未知或不可平凡化。
+
+| 机器判据 | 本题库命中数 | 文献结论 |
+|---|---:|---|
+| 总关系长 `<=12` | 6 | 该范围内全部二生成元平衡平凡群展示 AC-trivial |
+| `MS(1,w)` | 154 | 对所有满足定义的 `w` AC-trivial |
+| `MS(n,w*)`, `w*=y^-1xyx^-1` | 14 | 对所有 `n>=1` AC-trivial |
+| `MS(2,w_k)`, `w_k=y^-k x^-1 yxy` | 7 | 对所有整数 `k` AC-trivial |
+| `AK(2)` | 3 | AC-trivial；多行来自题库未取生成元对称商 |
+| Romary–Zupan 的显式 `P(3,2;4/d)` 代表 | 0 | 两个参数分支均 AC-trivial；当前题库无精确句法命中 |
+
+这些充分条件的并集覆盖 172 个 presentation。公开 MS-1190 的 733 个来源标签仍单独
+保留，其中没有命中上述子族的行不能因此标为已证明 AC-trivial。`AK(n>=3)` 也只标记
+题族与参数，不把长度缩减或 stable AC 结果写成非稳定 AC 平凡化。
+
+复现：
+
+```sh
+python3 solvers/classification/classify_literature_families.py \
+  --csv solvers/classification/literature-v1-presentations.csv \
+  --summary solvers/classification/literature-v1-summary.json
+```
+
+当前不进行以下自动标签：
+
+- `thickenable`：Lackenby 的定理覆盖结构性无穷类，但从关系词到展示复形可加厚性的
+  判定不是本脚本的句法匹配；
+- Bridson–Lishak：其复杂度下界构造不能作为当前题库行的来源猜测；
+- 一般 R-link 来源：论文说明同一 R-link 可给出只在 `Q**` 类中确定的不同展示，脚本
+  只匹配 Romary–Zupan Lemma 3.2 和 Lemma 4.1 写出的显式代表及生成元有符号置换。
+
+定理来源：
+
+- Miasnikov–Myasnikov, [Balanced presentations of the trivial group on two generators and the Andrews-Curtis conjecture](https://arxiv.org/abs/math/0304305)；
+- Shehper et al., [What makes math problems hard for reinforcement learning: a case study](https://arxiv.org/abs/2408.15332)，Theorem C；
+- Fernández, [Morse theory for group presentations](https://arxiv.org/abs/1912.00115)；
+- Romary–Zupan, [A family of Andrews-Curtis trivializations via 4-manifold trisections](https://arxiv.org/abs/2304.03196)，Theorem 1.2、Lemmas 3.2/4.1；
+- Lackenby, [The stable Andrews-Curtis conjecture and thickenable presentations of the trivial group](https://arxiv.org/abs/2606.06122)。
+
 ## 当前榜单快照（不写入生成数据）
 
 本地 API 快照生成于 `2026-09-14T02:50:00Z`。AC 与 Stable AC 的族级计数恰好相同：

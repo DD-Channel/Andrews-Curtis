@@ -1,0 +1,78 @@
+{
+  "category_counts": {
+    "miller-schupp-form": 3072,
+    "none": 7008,
+    "paired-bs": 35
+  },
+  "examples": {
+    "miller-schupp-form": [
+      "ac-00002",
+      "ac-00003",
+      "ac-00004",
+      "ac-00007",
+      "ac-00014",
+      "ac-00016",
+      "ac-00019",
+      "ac-00025",
+      "ac-00026",
+      "ac-00028"
+    ],
+    "none": [
+      "ac-00001",
+      "ac-00005",
+      "ac-00006",
+      "ac-00008",
+      "ac-00009",
+      "ac-00010",
+      "ac-00011",
+      "ac-00012",
+      "ac-00013",
+      "ac-00015"
+    ],
+    "paired-bs": [
+      "ac-00054",
+      "ac-00285",
+      "ac-00676",
+      "ac-01330",
+      "ac-01523",
+      "ac-02089",
+      "ac-02097",
+      "ac-02098",
+      "ac-02126",
+      "ac-02412"
+    ]
+  },
+  "manifest_hash": "sha256:eeeb5cfec64e5ac797f32516c6f1a659383262df6d710cb1a713744e6540b745",
+  "match_counts": {
+    "x_by_y:n=1": 80,
+    "x_by_y:n=10": 267,
+    "x_by_y:n=2": 239,
+    "x_by_y:n=3": 286,
+    "x_by_y:n=4": 325,
+    "x_by_y:n=5": 395,
+    "x_by_y:n=6": 375,
+    "x_by_y:n=7": 357,
+    "x_by_y:n=8": 321,
+    "x_by_y:n=9": 292,
+    "y_by_x:n=1": 74,
+    "y_by_x:n=2": 20,
+    "y_by_x:n=3": 27,
+    "y_by_x:n=4": 30,
+    "y_by_x:n=5": 16,
+    "y_by_x:n=6": 12,
+    "y_by_x:n=7": 26
+  },
+  "presentation_count": 10115,
+  "published_ms_by_structural_family": {
+    "miller-schupp-form": 724,
+    "paired-bs": 9
+  },
+  "published_ms_count": 733,
+  "recognition": "b^-(n+1) a^-1 b^n a for n>=1, modulo cyclic rotation and relator inversion; generator orientation retained",
+  "relation_category_counts": {
+    "both_xy_swapped": 35,
+    "none": 7008,
+    "r0_only": 640,
+    "r1_only": 2432
+  }
+}

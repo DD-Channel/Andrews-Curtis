@@ -1,0 +1,29 @@
+{
+  "literature_family_counts": {
+    "akbulut-kirby:n=2": 3,
+    "akbulut-kirby:n=3": 3,
+    "akbulut-kirby:n=4": 1,
+    "akbulut-kirby:n=5": 2,
+    "akbulut-kirby:n=6": 1,
+    "akbulut-kirby:n=7": 2,
+    "published-miller-schupp": 733
+  },
+  "manifest_hash": "sha256:eeeb5cfec64e5ac797f32516c6f1a659383262df6d710cb1a713744e6540b745",
+  "presentation_count": 10115,
+  "proof_reason_counts": {
+    "ak(2)": 3,
+    "length-at-most-12": 6,
+    "ms(1,w)-all-w": 154,
+    "ms(2,w-k)-all-k": 7,
+    "ms(n,w-star)-all-n": 14
+  },
+  "proven_ac_count": 172,
+  "scope_notes": {
+    "bridson-lishak": "not classified: no claim that corpus rows come from their constructions",
+    "proven_ac": "union of implemented sufficient conditions, not an exhaustive theorem database",
+    "published-miller-schupp": "exact public MS-1190 reconstruction; family membership alone does not imply AC-triviality",
+    "r-link": "only the explicit representatives in Romary-Zupan Lemmas 3.2 and 4.1 are matched",
+    "thickenable": "not classified: requires a presentation-complex thickenability decision"
+  },
+  "unlabelled_by_implemented_proofs": 9943
+}
