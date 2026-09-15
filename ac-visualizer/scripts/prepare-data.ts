@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { asPresentation } from "../src/domain/ac";
+import { parseCertificateTxt, validateCertificate } from "../src/domain/certificate";
 
 const HERE = dirname(fileURLToPath(import.meta.url)),
   VIEWER = resolve(HERE, ".."),
@@ -78,72 +80,26 @@ async function refreshStatus() {
   await writeFile(temp, json(next));
   await rename(temp, SNAPSHOT);
 }
-function parseTxt(text: string, file: string) {
-  const out: { challenge_id: string; moves: unknown; line_number: number }[] = [];
-  for (const [i, raw] of text
-    .replace(/^\uFEFF/, "")
-    .split("\n")
-    .entries()) {
-    const content = raw.split("#", 1)[0].trim();
-    if (!content) continue;
-    const at = content.indexOf(":");
-    if (at < 1) throw new Error(`${file}:${i + 1}: malformed solution`);
-    let moves: unknown;
-    try {
-      moves = JSON.parse(content.slice(at + 1).trim());
-    } catch {
-      throw new Error(`${file}:${i + 1}: invalid JSON`);
-    }
-    out.push({ challenge_id: content.slice(0, at).trim(), moves, line_number: i + 1 });
-  }
-  return out;
-}
-function apply(state: number[][], m: number) {
-  const inv = (w: number[]) => [...w].reverse().map((x) => -x),
-    red = (w: number[]) => {
-      const o: number[] = [];
-      for (const x of w) o.at(-1) === -x ? o.pop() : o.push(x);
-      return o;
-    };
-  const [a, b] = state;
-  if (m === 0) return [inv(a), b];
-  if (m === 1) return [a, inv(b)];
-  if (m === 2) return [red([...a, ...b]), b];
-  if (m === 3) return [red([...a, ...inv(b)]), b];
-  if (m === 4) return [a, red([...b, ...a])];
-  if (m === 5) return [a, red([...b, ...inv(a)])];
-  if (m >= 6 && m < 14) {
-    const k = m < 10 ? 0 : 1,
-      g = [1, -1, 2, -2][m - (k ? 10 : 6)],
-      n = [[...a], [...b]];
-    n[k] = red([g, ...n[k], -g]);
-    return n;
-  }
-  throw new Error("bad move");
-}
 function verify(initial: number[][], moves: unknown, limits: any) {
-  if (!Array.isArray(moves)) return { ok: false, code: "E_MALFORMED" };
-  let state = initial.map((x) => [...x]),
-    peak = state.flat().length,
-    work = peak;
-  for (let i = 0; i < moves.length; i++) {
-    const m = moves[i];
-    if (!Number.isInteger(m) || m < 0 || m >= 14)
-      return { ok: false, code: "E_BAD_MOVE_ID", move_index: i };
-    state = apply(state, m);
-    const total = state.flat().length;
-    peak = Math.max(peak, total);
-    if (total > limits.max_total_relator_length)
-      return { ok: false, code: "E_LENGTH_LIMIT", move_index: i };
-    work += total;
-    if (work > limits.max_work) return { ok: false, code: "E_WORK_BUDGET", move_index: i };
-  }
+  const result = validateCertificate(
+    asPresentation(initial as [number[], number[]]),
+    moves,
+    limits,
+  );
+  if (result.code === "E_MALFORMED" || result.code === "E_PATH_TOO_LONG")
+    return { ok: false, code: result.code };
+  if (
+    result.code === "E_BAD_MOVE_ID" ||
+    result.code === "E_LENGTH_LIMIT" ||
+    result.code === "E_WORK_BUDGET"
+  )
+    return { ok: false, code: result.code, move_index: result.moveIndex };
   return {
-    ok: JSON.stringify(state) === "[[1],[2]]",
-    code: JSON.stringify(state) === "[[1],[2]]" ? null : "E_NOT_TARGET",
-    length: moves.length,
-    peak_total_relator_length: peak,
-    work,
+    ok: result.ok,
+    code: result.code ?? null,
+    length: result.length,
+    peak_total_relator_length: result.peak,
+    work: result.work,
   };
 }
 async function build(outDir: string) {
@@ -215,12 +171,17 @@ async function build(outDir: string) {
     known = new Map<string, any>(manifest.challenges.map((x: any) => [x.challenge_id, x])),
     solutions: any[] = [];
   for (const file of files) {
-    for (const rec of parseTxt(await readFile(join(dir, file), "utf8"), file)) {
-      const challenge = known.get(rec.challenge_id);
+    const parsed = parseCertificateTxt(await readFile(join(dir, file), "utf8"));
+    if (!parsed.ok)
+      throw new Error(`${file}:${parsed.lineNumber ?? 1}: ${parsed.detail ?? parsed.code}`);
+    for (const rec of parsed.records) {
+      const challenge = known.get(rec.challengeId);
       if (!challenge)
-        throw new Error(`${file}:${rec.line_number}: unknown challenge ${rec.challenge_id}`);
+        throw new Error(`${file}:${rec.lineNumber}: unknown challenge ${rec.challengeId}`);
       solutions.push({
-        ...rec,
+        challenge_id: rec.challengeId,
+        moves: rec.moves,
+        line_number: rec.lineNumber,
         file,
         provenance: registered.has(file) ? "sair-submission" : "local-unregistered",
         submission_id: registered.get(file) ?? null,

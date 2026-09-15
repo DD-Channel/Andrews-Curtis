@@ -5,10 +5,10 @@ import {
   freeReduce,
   freeReduceWithTrace,
   invert,
-  replay,
   TARGET,
   type Presentation,
 } from "../src/domain/ac";
+import { validateCertificate } from "../src/domain/certificate";
 const limits = { max_path_length: 100, max_total_relator_length: 100, max_work: 1000 };
 describe("AC core", () => {
   it("freely reduces and inverts", () => {
@@ -42,12 +42,12 @@ describe("AC core", () => {
       expect(applyMoveDetailed(state, m as never).after).toEqual(applyMove(state, m));
   });
   it("reports limits and target", () => {
-    expect(replay(TARGET, [], limits).ok).toBe(true);
-    expect(replay(TARGET, [14], limits)).toMatchObject({
+    expect(validateCertificate(TARGET, [], limits).ok).toBe(true);
+    expect(validateCertificate(TARGET, [14], limits)).toMatchObject({
       ok: false,
       code: "E_BAD_MOVE_ID",
       moveIndex: 0,
     });
-    expect(replay(TARGET, [0], limits).code).toBe("E_NOT_TARGET");
+    expect(validateCertificate(TARGET, [0], limits).code).toBe("E_NOT_TARGET");
   });
 });

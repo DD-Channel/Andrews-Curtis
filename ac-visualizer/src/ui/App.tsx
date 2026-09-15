@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { deriveMoveCandidates } from "../application/move-candidates";
 import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
 import { exportSubmission, parseSubmission } from "../domain/submission";
+import { validateCertificate } from "../domain/certificate";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
 import { loadCurrentSession, saveCurrentSession } from "../workspace/current-session";
@@ -176,10 +177,11 @@ export function App() {
     }
   }
   function validateAndExport() {
-    if (!problem || !node) return;
-    if (!isTarget(node.state))
+    if (!problem || !initial) return;
+    const result = validateCertificate(initial, problem.operations, data!.meta.limits);
+    if (!result.ok)
       return setNotice(
-        `验证失败：E_NOT_TARGET（当前关系子长度 ${node.state[0].length}, ${node.state[1].length}）`,
+        `验证失败：${result.code}${result.moveIndex == null ? "" : `（第 ${result.moveIndex + 1} 步）`}`,
       );
     download(
       `${selected}.txt`,
