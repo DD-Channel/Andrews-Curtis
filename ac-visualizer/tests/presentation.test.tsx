@@ -64,4 +64,23 @@ describe("direct presentation controls", () => {
     );
     expect(container.querySelector(".move-preview")?.className).toContain("wide-preview");
   });
+  it("folds both outer ends of a long multiplication result around its join", () => {
+    const longX = Array.from({ length: 27 }, () => 1 as const);
+    const longY = Array.from({ length: 27 }, () => 2 as const);
+    const state = [longX, longY] as const;
+    const candidates = deriveMoveCandidates(state);
+    const { container } = render(
+      <PresentationWorkbench
+        state={state}
+        candidates={candidates}
+        hoverPreview={2}
+        ringVisible={false}
+        onPreview={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelectorAll(".move-preview .boundary-result .token-ellipsis"),
+    ).toHaveLength(2);
+  });
 });

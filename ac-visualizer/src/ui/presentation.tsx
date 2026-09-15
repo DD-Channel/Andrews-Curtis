@@ -7,7 +7,7 @@ import {
   type RelatorIndex,
   type Word,
 } from "../domain/ac";
-import { EffectBadge, MoveTag, TokenWord, generatorText } from "./primitives";
+import { EffectBadge, GeneratorToken, MoveTag, TokenWord, generatorText } from "./primitives";
 
 type CandidateEvents = { onPreview(id: MoveId | null): void; onApply(id: MoveId): void };
 const accessible = (c: MoveCandidate) =>
@@ -39,6 +39,113 @@ function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
       <MoveTag moveId={candidate.moveId} kind={candidate.kind} />
       <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
     </span>
+  );
+}
+function BoundaryOperand({
+  word,
+  cancelling,
+  side,
+  dense = false,
+}: {
+  word: Word;
+  cancelling: number;
+  side: "join-target" | "join-appended";
+  dense?: boolean;
+}) {
+  const limit = 10;
+  const nearBoundary = side === "join-target" ? word.slice(-limit) : word.slice(0, limit);
+  const folded = word.length > limit;
+  return (
+    <span className={`boundary-operand ${side}`}>
+      {folded && side === "join-target" && <span className="token-ellipsis">…</span>}
+      {nearBoundary.map((value, index) => {
+        const originalIndex =
+          side === "join-target" ? word.length - nearBoundary.length + index : index;
+        const isCancelling =
+          side === "join-target"
+            ? originalIndex >= word.length - cancelling
+            : originalIndex < cancelling;
+        return (
+          <GeneratorToken
+            key={originalIndex}
+            value={value}
+            dense={dense}
+            state={isCancelling ? "cancelling" : "normal"}
+          />
+        );
+      })}
+      {folded && side === "join-appended" && <span className="token-ellipsis">…</span>}
+    </span>
+  );
+}
+function BoundaryResult({
+  candidate,
+  dense = false,
+}: {
+  candidate: MoveCandidate;
+  dense?: boolean;
+}) {
+  const r = candidate.targetRelator;
+  const result = candidate.result.after[r];
+  const joinIndex = candidate.result.before[r].length - candidate.boundaryCancellationCount;
+  const limit = 10;
+  const leftStart = Math.max(0, joinIndex - limit);
+  const rightEnd = Math.min(result.length, joinIndex + limit);
+  const left = result.slice(leftStart, joinIndex);
+  const right = result.slice(joinIndex, rightEnd);
+  return (
+    <span className="boundary-result">
+      <span className="result-half left">
+        {leftStart > 0 && <span className="token-ellipsis">…</span>}
+        {left.map((value, index) => (
+          <GeneratorToken key={leftStart + index} value={value} dense={dense} />
+        ))}
+      </span>
+      <span className="result-half right">
+        {right.map((value, index) => (
+          <GeneratorToken key={joinIndex + index} value={value} dense={dense} />
+        ))}
+        {rightEnd < result.length && <span className="token-ellipsis">…</span>}
+      </span>
+    </span>
+  );
+}
+function MultiplicationJoin({
+  candidate,
+  dense = false,
+}: {
+  candidate: MoveCandidate;
+  dense?: boolean;
+}) {
+  const r = candidate.targetRelator,
+    other = r === 0 ? 1 : 0;
+  const target = candidate.result.before[r];
+  const appended = candidate.result.unreduced[r].slice(target.length);
+  const topWord = r === 0 ? target : appended;
+  const bottomWord = r === 1 ? target : appended;
+  const inverseOther = candidate.moveId === 3 || candidate.moveId === 5;
+  const topLabel = inverseOther && other === 0 ? "r₀⁻¹" : "r₀";
+  const bottomLabel = inverseOther && other === 1 ? "r₁⁻¹" : "r₁";
+  return (
+    <div className={`multiplication-join ${dense ? "dense" : ""}`}>
+      <span className="operand-label">{topLabel}</span>
+      <BoundaryOperand
+        word={topWord}
+        cancelling={candidate.boundaryCancellationCount}
+        side={r === 0 ? "join-target" : "join-appended"}
+        dense={dense}
+      />
+      <span className="operand-label">{bottomLabel}</span>
+      <BoundaryOperand
+        word={bottomWord}
+        cancelling={candidate.boundaryCancellationCount}
+        side={r === 1 ? "join-target" : "join-appended"}
+        dense={dense}
+      />
+      <span className="join-result-label">→ r{r}</span>
+      <BoundaryResult candidate={candidate} dense={dense} />
+      <span className="sr-only">other relator r{other} unchanged</span>
+    </div>
   );
 }
 export function RingProjection({ word, relator }: { word: Word; relator: RelatorIndex }) {
@@ -141,19 +248,8 @@ export function MultiplicationCandidates({
                 <b>{MOVES[c.moveId]}</b>
               </div>
               <div className="multiplication-stage">
-                <label>拼接</label>
-                <TokenWord
-                  word={c.result.unreduced[r]}
-                  trace={c.result.reduction[r]}
-                  compact
-                  dense
-                />
-                <label>结果</label>
-                <TokenWord word={c.result.after[r]} compact dense />
+                <MultiplicationJoin candidate={c} dense />
               </div>
-              <span className="boundary" aria-label="concatenation boundary">
-                拼接边界
-              </span>
             </CandidateButton>
           );
         })}
@@ -180,14 +276,18 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
         <CandidateTags candidate={candidate} />
         <b>{MOVES[candidate.moveId]}</b>
       </div>
-      <div className="preview-stage">
-        <label>before</label>
-        <TokenWord word={candidate.result.before[r]} compact />
-        <label>unreduced</label>
-        <TokenWord word={candidate.result.unreduced[r]} trace={trace} compact />
-        <label>after</label>
-        <TokenWord word={candidate.result.after[r]} compact />
-      </div>
+      {candidate.kind === "multiplication" ? (
+        <MultiplicationJoin candidate={candidate} />
+      ) : (
+        <div className="preview-stage">
+          <label>before</label>
+          <TokenWord word={candidate.result.before[r]} compact />
+          <label>unreduced</label>
+          <TokenWord word={candidate.result.unreduced[r]} trace={trace} compact />
+          <label>after</label>
+          <TokenWord word={candidate.result.after[r]} compact />
+        </div>
+      )}
     </aside>
   );
 }
