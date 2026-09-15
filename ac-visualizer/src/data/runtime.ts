@@ -76,8 +76,20 @@ export interface Challenge {
   readonly bestLength: number | null;
   readonly knownRoutes: readonly KnownRoute[];
   readonly locallySolved: boolean;
+  readonly localBestLength: number | null;
 }
 export type ChallengeKind = "all" | "local" | "ac" | "sac";
+export type SolveFilter = "all" | "solved" | "unsolved";
+export type LocalSolutionFilter = "all" | "yes" | "no";
+export type ChallengeSort = "number" | "remote" | "local";
+export interface ChallengeQuery {
+  readonly text?: string;
+  readonly kind?: ChallengeKind;
+  readonly solved?: SolveFilter;
+  readonly local?: LocalSolutionFilter;
+  readonly sort?: ChallengeSort;
+  readonly direction?: "asc" | "desc";
+}
 
 export class Dataset {
   readonly meta: {
@@ -145,6 +157,13 @@ export class Dataset {
         bestLength: record.best_length,
         knownRoutes,
         locallySolved: knownRoutes.some((route) => route.verification.ok === true),
+        localBestLength: knownRoutes
+          .filter((route) => route.verification.ok === true)
+          .reduce<number | null>(
+            (best, route) =>
+              best == null || route.moves.length < best ? route.moves.length : best,
+            null,
+          ),
       };
     });
     this.#byId = new Map(this.#challenges.map((challenge) => [challenge.id, challenge]));
@@ -162,16 +181,41 @@ export class Dataset {
   challenge(id: string) {
     return this.#byId.get(id);
   }
-  find(query = "", kind: ChallengeKind = "all") {
-    const needle = query.trim().toLowerCase();
-    return this.#challenges.filter(
+  find(query: ChallengeQuery = {}) {
+    const {
+      text = "",
+      kind = "all",
+      solved = "all",
+      local = "all",
+      sort = "number",
+      direction = "asc",
+    } = query;
+    const needle = text.trim().toLowerCase();
+    const filtered = this.#challenges.filter(
       (challenge) =>
         (!needle || challenge.id.includes(needle)) &&
         (kind === "all" ||
           (kind === "local" && challenge.locallySolved) ||
           (kind === "ac" && challenge.moveSpecVersion === "ac-r2-v1") ||
-          (kind === "sac" && challenge.moveSpecVersion === "sac-r8-v1")),
+          (kind === "sac" && challenge.moveSpecVersion === "sac-r8-v1")) &&
+        (solved === "all" || (solved === "solved") === (challenge.status === "solved")) &&
+        (local === "all" || (local === "yes") === challenge.locallySolved),
     );
+    const number = (challenge: Challenge) => Number(challenge.id.match(/\d+$/)?.[0] ?? 0);
+    const value = (challenge: Challenge) =>
+      sort === "remote"
+        ? challenge.bestLength
+        : sort === "local"
+          ? challenge.localBestLength
+          : number(challenge);
+    return filtered.sort((left, right) => {
+      const a = value(left),
+        b = value(right);
+      if (a == null && b != null) return 1;
+      if (a != null && b == null) return -1;
+      const compared = (a ?? 0) - (b ?? 0) || left.id.localeCompare(right.id);
+      return direction === "asc" ? compared : -compared;
+    });
   }
 }
 

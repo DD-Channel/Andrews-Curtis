@@ -1,4 +1,22 @@
 import { test, expect } from "@playwright/test";
+test("challenge table filters and sorts by remote and local shortest paths", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("table", { name: "题目列表" })).toBeVisible();
+  await page.getByLabel("类型").selectOption("ac");
+  await page.getByLabel("本地有解").selectOption("yes");
+  await page.getByRole("columnheader", { name: /^本地最短/ }).click();
+  const localValues = await page
+    .locator(".challenge [role=cell]:nth-child(3)")
+    .evaluateAll((cells) => cells.map((cell) => Number(cell.textContent)));
+  expect(localValues.length).toBeGreaterThan(1);
+  expect(localValues.every((value, index) => index === 0 || localValues[index - 1] <= value)).toBe(
+    true,
+  );
+
+  await page.getByLabel("本地有解").selectOption("all");
+  await page.getByLabel("远端状态").selectOption("unsolved");
+  await expect(page.locator(".challenge [role=cell]:nth-child(2)").first()).toHaveText("—");
+});
 test("known routes populate step undo and redo history", async ({ page }) => {
   await page.goto("/");
   await page.getByPlaceholder("搜索 challenge ID").fill("ac-00236");

@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { deriveMoveCandidates } from "../application/move-candidates";
 import { exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
-import { loadData, type ChallengeKind, type KnownRoute } from "../data/runtime";
+import {
+  loadData,
+  type ChallengeKind,
+  type ChallengeSort,
+  type LocalSolutionFilter,
+  type KnownRoute,
+  type SolveFilter,
+} from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
 import { loadCurrentSession } from "../workspace/current-session";
 import {
@@ -30,6 +37,10 @@ export function App() {
   const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null),
     [query, setQuery] = useState(""),
     [kind, setKind] = useState<ChallengeKind>("all"),
+    [solvedFilter, setSolvedFilter] = useState<SolveFilter>("all"),
+    [localFilter, setLocalFilter] = useState<LocalSolutionFilter>("all"),
+    [sort, setSort] = useState<ChallengeSort>("number"),
+    [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc"),
     [selected, setSelected] = useState(initialSession?.challengeId ?? "ac-00001");
   const [problem, setProblem] = useState<RouteSession | null>(null),
     [showChecker, setShowChecker] = useState(false),
@@ -59,11 +70,22 @@ export function App() {
     window.addEventListener("keydown", clear);
     return () => window.removeEventListener("keydown", clear);
   }, []);
-  const challenges = useMemo(() => data?.find(query, kind) ?? [], [data, query, kind]);
+  const challenges = useMemo(
+    () =>
+      data?.find({
+        text: query,
+        kind,
+        solved: solvedFilter,
+        local: localFilter,
+        sort,
+        direction: sortDirection,
+      }) ?? [],
+    [data, query, kind, solvedFilter, localFilter, sort, sortDirection],
+  );
   const virtual = useVirtualizer({
     count: challenges.length,
     getScrollElement: () => listRef.current,
-    estimateSize: () => 58,
+    estimateSize: () => 42,
     overscan: 8,
   });
   const challenge = data?.challenge(selected),
@@ -177,6 +199,15 @@ export function App() {
     download(`${selected}.txt`, exported.text!);
     setNotice(`验证通过：已导出 ${problem.operations.length} 步`);
   }
+  function changeSort(next: ChallengeSort) {
+    if (sort === next) setSortDirection((value) => (value === "asc" ? "desc" : "asc"));
+    else {
+      setSort(next);
+      setSortDirection("asc");
+    }
+  }
+  const sortMark = (column: ChallengeSort) =>
+    sort === column ? (sortDirection === "asc" ? " ↑" : " ↓") : "";
   if (!data)
     return (
       <main className="loading">
@@ -219,46 +250,80 @@ export function App() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <div className="tabs">
-            {(
-              [
-                ["all", "全部"],
-                ["ac", "AC"],
-                ["sac", "Stable"],
-                ["local", "本地已解"],
-              ] satisfies readonly (readonly [ChallengeKind, string])[]
-            ).map(([key, label]) => (
-              <button
-                className={kind === key ? "active" : ""}
-                onClick={() => setKind(key)}
-                key={key}
+          <div className="library-filters">
+            <label>
+              类型
+              <select
+                value={kind}
+                onChange={(event) => setKind(event.target.value as ChallengeKind)}
               >
-                {label}
-              </button>
-            ))}
+                <option value="all">全部</option>
+                <option value="ac">AC</option>
+                <option value="sac">Stable AC</option>
+              </select>
+            </label>
+            <label>
+              远端状态
+              <select
+                value={solvedFilter}
+                onChange={(event) => setSolvedFilter(event.target.value as SolveFilter)}
+              >
+                <option value="all">全部</option>
+                <option value="solved">已求解</option>
+                <option value="unsolved">未求解</option>
+              </select>
+            </label>
+            <label>
+              本地有解
+              <select
+                value={localFilter}
+                onChange={(event) => setLocalFilter(event.target.value as LocalSolutionFilter)}
+              >
+                <option value="all">全部</option>
+                <option value="yes">是</option>
+                <option value="no">否</option>
+              </select>
+            </label>
           </div>
         </div>
-        <div className="challenge-list" ref={listRef}>
-          <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
-            {virtual.getVirtualItems().map((item) => {
-              const c = challenges[item.index];
-              return (
-                <button
-                  key={c.id}
-                  className={`challenge ${selected === c.id ? "selected" : ""}`}
-                  style={{ transform: `translateY(${item.start}px)` }}
-                  onClick={() => setSelected(c.id)}
-                >
-                  <b>{c.id}</b>
-                  <span>
-                    {c.moveSpecVersion === "ac-r2-v1" ? "AC" : "Stable AC"} ·{" "}
-                    {c.status ?? "状态未刷新"}
-                  </span>
-                  {c.locallySolved && <em className="local-badge">本地</em>}
-                  {c.bestLength != null && <em>best {c.bestLength}</em>}
-                </button>
-              );
-            })}
+        <div className="challenge-table" role="table" aria-label="题目列表">
+          <div className="challenge-table-head" role="row">
+            <button role="columnheader" onClick={() => changeSort("number")}>
+              题目{sortMark("number")}
+            </button>
+            <button role="columnheader" onClick={() => changeSort("remote")}>
+              远端最短{sortMark("remote")}
+            </button>
+            <button role="columnheader" onClick={() => changeSort("local")}>
+              本地最短{sortMark("local")}
+            </button>
+          </div>
+          <div className="challenge-list" ref={listRef} role="rowgroup">
+            <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
+              {virtual.getVirtualItems().map((item) => {
+                const c = challenges[item.index];
+                return (
+                  <button
+                    key={c.id}
+                    className={`challenge ${selected === c.id ? "selected" : ""}`}
+                    style={{ transform: `translateY(${item.start}px)` }}
+                    onClick={() => setSelected(c.id)}
+                    role="row"
+                  >
+                    <span role="cell" className="challenge-id">
+                      <b>{c.id}</b>
+                      <small>{c.moveSpecVersion === "ac-r2-v1" ? "AC" : "Stable"}</small>
+                    </span>
+                    <span role="cell" className={c.status === "solved" ? "solved" : "unsolved"}>
+                      {c.bestLength ?? "—"}
+                    </span>
+                    <span role="cell" className={c.locallySolved ? "solved" : "unsolved"}>
+                      {c.localBestLength ?? "—"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </aside>

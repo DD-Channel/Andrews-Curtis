@@ -49,8 +49,9 @@ describe("runtime dataset", () => {
       locallySolved: true,
       knownRoutes: [{ file: "a.txt" }],
     });
-    expect(dataset.find("AC-A", "local").map((entry) => entry.id)).toEqual(["ac-a"]);
-    expect(dataset.find("", "sac")).toEqual([]);
+    expect(dataset.find({ text: "AC-A", local: "yes" }).map((entry) => entry.id)).toEqual(["ac-a"]);
+    expect(dataset.find({ kind: "sac" })).toEqual([]);
+    expect(dataset.challenge("ac-a")?.localBestLength).toBe(0);
   });
   it("rejects bad meta and generators", () => {
     expect(
