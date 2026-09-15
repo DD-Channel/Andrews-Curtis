@@ -34,7 +34,9 @@ export function RouteList({
               {candidate ? (
                 <>
                   <MoveTag moveId={candidate.moveId} kind={candidate.kind} />
-                  <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+                  {candidate.kind !== "inversion" && (
+                    <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+                  )}
                 </>
               ) : (
                 <>

@@ -331,11 +331,20 @@ button {
 .conjugation-controls small {
   color: #666;
 }
-.effect-badge {
+.move-tag,
+.effect-badge,
+.cancellation-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  line-height: 1;
   font-size: 10px;
   font-weight: 800;
-  border-radius: 10px;
-  padding: 2px 6px;
   color: #fff;
   width: max-content;
 }
@@ -751,34 +760,19 @@ button {
   gap: 4px;
   white-space: nowrap;
 }
-.cancellation-badge {
-  width: max-content;
-  padding: 2px 6px;
-  border-radius: 10px;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-}
 .cancellation-badge.no-cancellations {
   background: var(--effect-same);
 }
 .cancellation-badge.has-cancellations {
   background: var(--effect-shorter);
 }
-.move-tag {
-  color: white;
-  padding: 2px 6px;
-  border-radius: 10px;
-  font-size: 10px;
-  font-weight: 800;
-}
-.move-tag.inversion {
+.move-tag.kind-inversion {
   background: #854d78;
 }
-.move-tag.multiplication {
+.move-tag.kind-multiplication {
   background: #286079;
 }
-.move-tag.conjugation {
+.move-tag.kind-conjugation {
   background: #9b651f;
 }
 .multiplication {

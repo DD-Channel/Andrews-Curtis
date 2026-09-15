@@ -7,6 +7,23 @@ test("multiplication status outlines have room in compact and hover views", asyn
   await candidate.hover();
   await expect(candidate.locator(".generator-token.introduced").first()).toBeVisible();
   await expect(page.locator(".move-preview .generator-token.introduced").first()).toBeVisible();
+  const tagBoxes = await page.locator(".move-preview .candidate-tags > *").evaluateAll((elements) =>
+    elements.map((element) => {
+      const style = getComputedStyle(element);
+      return {
+        height: element.getBoundingClientRect().height,
+        paddingTop: style.paddingTop,
+        paddingRight: style.paddingRight,
+        paddingBottom: style.paddingBottom,
+        paddingLeft: style.paddingLeft,
+      };
+    }),
+  );
+  expect(new Set(tagBoxes.map(({ height }) => height)).size).toBe(1);
+  for (const box of tagBoxes) {
+    expect(box.paddingTop).toBe(box.paddingBottom);
+    expect(box.paddingLeft).toBe(box.paddingRight);
+  }
   for (const token of [
     candidate.locator(".generator-token.cancelling").first(),
     page.locator(".move-preview .generator-token.cancelling").first(),
@@ -53,6 +70,9 @@ test("direct moves, branching, checker, export validation, and ring preference",
   await expect(page.getByText("悬停预览")).toBeVisible();
   await expect(page.locator(".route-list > button")).toHaveCount(initialNodes);
   await inversion.click();
+  await expect(page.locator(".route-list > button").first().locator(".effect-badge")).toHaveCount(
+    0,
+  );
   await page.getByRole("button", { name: /^move 2,/ }).click();
   const conjugation = page.getByRole("button", { name: /^move 6,/ }).first();
   await conjugation.focus();

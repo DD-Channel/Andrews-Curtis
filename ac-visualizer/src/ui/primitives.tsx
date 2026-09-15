@@ -86,7 +86,7 @@ export function EffectBadge({ effect, delta }: { effect: EffectClass; delta: num
 export function MoveTag({ moveId, kind }: { moveId: number; kind: MoveKind }) {
   const label = kind === "inversion" ? "反演" : kind === "multiplication" ? "乘法" : "共轭";
   return (
-    <span className={`move-tag ${kind}`}>
+    <span className={`move-tag kind-${kind}`}>
       {moveId}
       {label}
     </span>
