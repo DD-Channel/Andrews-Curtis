@@ -1,0 +1,56 @@
+import { applyMoveDetailed, MOVES, totalLength, type MoveId } from "../domain/ac";
+import type { RouteNode } from "../workspace/model";
+import { TokenWord } from "./primitives";
+export function StepChecker({
+  path,
+  selectedId,
+  onSelect,
+  onClose,
+}: {
+  path: readonly RouteNode[];
+  selectedId: string;
+  onSelect(id: string): void;
+  onClose(): void;
+}) {
+  const current = path.find((x) => x.id === selectedId) ?? path.at(-1)!;
+  const parent = current.parentId ? path.find((x) => x.id === current.parentId) : undefined;
+  const detail =
+    parent && current.move != null ? applyMoveDetailed(parent.state, current.move as MoveId) : null;
+  return (
+    <div className="checker" role="dialog" aria-modal="true" aria-labelledby="checker-title">
+      <button className="close" aria-label="关闭步骤检查器" onClick={onClose}>
+        ×
+      </button>
+      <h3 id="checker-title">步骤检查器</h3>
+      {detail ? (
+        <div className="checker-detail">
+          <h4>
+            move {detail.moveId} · {MOVES[detail.moveId]}
+          </h4>
+          {(["before", "unreduced", "after"] as const).map((stage) => (
+            <div key={stage}>
+              <b>{stage}</b>
+              <TokenWord
+                word={detail[stage][detail.targetRelator]}
+                trace={stage === "unreduced" ? detail.reduction[detail.targetRelator] : undefined}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p>初态没有前一步。</p>
+      )}
+      <ol>
+        {path.map((entry, i) => (
+          <li key={entry.id} className={entry.id === selectedId ? "active" : ""}>
+            <button onClick={() => onSelect(entry.id)}>
+              <b>{i === 0 ? "初态" : `move ${entry.move}`}</b>
+              <span>{i === 0 ? "—" : MOVES[entry.move as MoveId]}</span>
+              <em>Σ {totalLength(entry.state)}</em>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}

@@ -1,23 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { MOVES, exponentSums, isTarget, totalLength, type Presentation } from "../domain/ac";
+import { deriveMoveCandidates } from "../application/move-candidates";
+import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from "../domain/ac";
 import { exportSubmission, parseSubmission } from "../domain/submission";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
 import { addMove, createWorkspace, movesTo, pathTo, type Workspace } from "../workspace/model";
-
-const MOVE_LABELS = { inversion: "反演", multiplication: "乘法", conjugation: "共轭" };
-const MOVE_TYPES: Array<keyof typeof MOVE_LABELS> = [
-  "inversion",
-  "inversion",
-  "multiplication",
-  "multiplication",
-  "multiplication",
-  "multiplication",
-  ...Array(8).fill("conjugation"),
-];
-const word = (w: number[]) =>
-  w.length ? w.map((x) => `${Math.abs(x) === 1 ? "x" : "y"}${x < 0 ? "⁻¹" : ""}`).join(" ") : "1";
+import { PresentationWorkbench } from "./presentation";
+import { RouteList } from "./routes";
+import { StepChecker } from "./checker";
 
 function download(name: string, text: string) {
   const a = document.createElement("a");
@@ -26,62 +17,40 @@ function download(name: string, text: string) {
   a.click();
   URL.revokeObjectURL(a.href);
 }
-function WordView({ state }: { state: Presentation }) {
-  return (
-    <div className="relators">
-      {state.map((relator, i) => (
-        <div key={i}>
-          <span>
-            r<sub>{i}</sub>
-          </span>
-          <code>{word(relator)}</code>
-        </div>
-      ))}
-    </div>
-  );
-}
-function Ring({ letters, label }: { letters: number[]; label: string }) {
-  const n = Math.max(letters.length, 1);
-  return (
-    <div className="ring">
-      <b>{label}</b>
-      <svg viewBox="0 0 180 180">
-        <circle cx="90" cy="90" r="57" className="track" />
-        {letters.map((x, i) => {
-          const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
-          return (
-            <g key={i} transform={`translate(${90 + 57 * Math.cos(a)} ${90 + 57 * Math.sin(a)})`}>
-              <circle r="13" className={x < 0 ? "neg" : ""} />
-              <text>
-                {Math.abs(x) === 1 ? "x" : "y"}
-                {x < 0 ? "⁻" : ""}
-              </text>
-            </g>
-          );
-        })}
-        <path d="M84 20h12l-6 10z" className="cut" />
-      </svg>
-    </div>
-  );
-}
-
 export function App() {
-  const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null);
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("all");
-  const [selected, setSelected] = useState("ac-00001");
-  const [ws, setWs] = useState<Workspace | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
-  const [future, setFuture] = useState<string[]>([]);
-  const [showChecker, setShowChecker] = useState(false);
-  const [notice, setNotice] = useState("");
-  const listRef = useRef<HTMLDivElement>(null);
-  const importRef = useRef<HTMLInputElement>(null);
-
+  const [data, setData] = useState<Awaited<ReturnType<typeof loadData>> | null>(null),
+    [query, setQuery] = useState(""),
+    [kind, setKind] = useState("all"),
+    [selected, setSelected] = useState("ac-00001");
+  const [ws, setWs] = useState<Workspace | null>(null),
+    [history, setHistory] = useState<string[]>([]),
+    [future, setFuture] = useState<string[]>([]),
+    [showChecker, setShowChecker] = useState(false),
+    [notice, setNotice] = useState("");
+  const [hovered, setHovered] = useState<MoveId | null>(null),
+    [libraryCollapsed, setLibraryCollapsed] = useState(false),
+    [ringVisible, setRingVisible] = useState(
+      () => localStorage.getItem("acc-ring-visible") !== "false",
+    );
+  const listRef = useRef<HTMLDivElement>(null),
+    importRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     loadData()
       .then(setData)
       .catch((e) => setNotice(String(e)));
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("acc-ring-visible", String(ringVisible));
+  }, [ringVisible]);
+  useEffect(() => {
+    const clear = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setHovered(null);
+        setShowChecker(false);
+      }
+    };
+    window.addEventListener("keydown", clear);
+    return () => window.removeEventListener("keydown", clear);
   }, []);
   const locallySolved = useMemo(
     () =>
@@ -90,14 +59,14 @@ export function App() {
   );
   const challenges = useMemo(
     () =>
-      data?.challenges.filter((c) => {
-        const matchesKind =
-          kind === "all" ||
-          (kind === "local" && locallySolved.has(c.challenge_id)) ||
-          (kind === "ac" && c.move_spec_version === "ac-r2-v1") ||
-          (kind === "sac" && c.move_spec_version === "sac-r8-v1");
-        return matchesKind && c.challenge_id.includes(query.trim().toLowerCase());
-      }) ?? [],
+      data?.challenges.filter(
+        (c) =>
+          (kind === "all" ||
+            (kind === "local" && locallySolved.has(c.challenge_id)) ||
+            (kind === "ac" && c.move_spec_version === "ac-r2-v1") ||
+            (kind === "sac" && c.move_spec_version === "sac-r8-v1")) &&
+          c.challenge_id.includes(query.trim().toLowerCase()),
+      ) ?? [],
     [data, query, kind, locallySolved],
   );
   const virtual = useVirtualizer({
@@ -106,17 +75,17 @@ export function App() {
     estimateSize: () => 58,
     overscan: 8,
   });
-  const challenge = data?.challenges.find((c) => c.challenge_id === selected);
-  const initial = challenge && data?.presentations.get(challenge.presentation_id);
+  const challenge = data?.challenges.find((c) => c.challenge_id === selected),
+    rawInitial = challenge && data?.presentations.get(challenge.presentation_id),
+    initial = rawInitial ? asPresentation(rawInitial) : undefined;
   const solutions = data?.solutions.filter((s) => s.challenge_id === selected) ?? [];
-
   useEffect(() => {
     if (challenge && initial) {
       setWs(createWorkspace(challenge.challenge_id, initial));
       setHistory([]);
       setFuture([]);
     }
-  }, [selected, !!data]);
+  }, [selected, data]);
   useEffect(() => {
     if (ws) {
       const timer = setTimeout(
@@ -126,27 +95,30 @@ export function App() {
       return () => clearTimeout(timer);
     }
   }, [ws]);
-  const node = ws?.nodes[ws.selectedId];
-  const path = ws ? pathTo(ws) : [];
-  const branches = ws ? Object.values(ws.nodes).sort((a, b) => b.depth - a.depth) : [];
-
+  const node = ws?.nodes[ws.selectedId],
+    path = ws ? pathTo(ws) : [],
+    branches = ws ? Object.values(ws.nodes).sort((a, b) => b.depth - a.depth) : [],
+    candidates = useMemo(() => (node ? deriveMoveCandidates(node.state) : []), [node]);
   function selectNode(id: string) {
     if (!ws || id === ws.selectedId) return;
     setHistory((x) => [...x, ws.selectedId]);
     setFuture([]);
+    setHovered(null);
     setWs({ ...ws, selectedId: id });
   }
-  function move(moveId: number) {
+  function apply(id: MoveId) {
     if (!ws || challenge?.move_spec_version !== "ac-r2-v1") return;
     setHistory((x) => [...x, ws.selectedId]);
     setFuture([]);
-    setWs(addMove(ws, moveId));
+    setWs(addMove(ws, id));
+    setHovered(null);
   }
   function undo() {
     if (!ws || !history.length) return;
     const id = history.at(-1)!;
     setFuture((x) => [ws.selectedId, ...x]);
     setHistory((x) => x.slice(0, -1));
+    setHovered(null);
     setWs({ ...ws, selectedId: id });
   }
   function redo() {
@@ -154,6 +126,7 @@ export function App() {
     const id = future[0];
     setHistory((x) => [...x, ws.selectedId]);
     setFuture((x) => x.slice(1));
+    setHovered(null);
     setWs({ ...ws, selectedId: id });
   }
   async function importTxt(file: File) {
@@ -194,7 +167,6 @@ export function App() {
     download(`${selected}.txt`, exportSubmission(selected, movesTo(ws), ws.name));
     setNotice(`验证通过：已导出 ${movesTo(ws).length} 步`);
   }
-
   if (!data)
     return (
       <main className="loading">
@@ -202,39 +174,58 @@ export function App() {
       </main>
     );
   return (
-    <div className="app">
+    <div className={`app ${libraryCollapsed ? "library-collapsed" : ""}`}>
       <header>
         <div>
           <span className="mark">AC</span>
-          <h1>Route Workbench</h1>
+          <h1>Direct Route Workbench</h1>
         </div>
-        <p>探索、分支并验证 Andrews–Curtis 简化路线</p>
+        {challenge && node && (
+          <div className="header-problem">
+            <span>{challenge.challenge_id}</span>
+            <b className={isTarget(node.state) ? "done" : ""}>
+              {isTarget(node.state) ? "✓ 已达目标" : "目标 (x, y)"}
+            </b>
+          </div>
+        )}
         <span className="dataset">
           {data.challenges.length.toLocaleString()} challenges · snapshot{" "}
           {data.meta.snapshot_time ?? "offline"}
         </span>
       </header>
       <aside className="library">
-        <div className="section-title">
-          题库 <span>{challenges.length.toLocaleString()}</span>
+        <div className="section-title library-title">
+          <span className="library-title-text">题库 · {challenges.length.toLocaleString()}</span>
+          <button
+            aria-label={libraryCollapsed ? "展开题库" : "折叠题库"}
+            onClick={() => setLibraryCollapsed((x) => !x)}
+          >
+            {libraryCollapsed ? "›" : "‹"}
+          </button>
         </div>
-        <input
-          aria-label="搜索题目"
-          placeholder="搜索 challenge ID"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="tabs">
-          {[
-            ["all", "全部"],
-            ["ac", "AC"],
-            ["sac", "Stable"],
-            ["local", "本地已解"],
-          ].map(([key, label]) => (
-            <button className={kind === key ? "active" : ""} onClick={() => setKind(key)} key={key}>
-              {label}
-            </button>
-          ))}
+        <div className="library-content">
+          <input
+            aria-label="搜索题目"
+            placeholder="搜索 challenge ID"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="tabs">
+            {[
+              ["all", "全部"],
+              ["ac", "AC"],
+              ["sac", "Stable"],
+              ["local", "本地已解"],
+            ].map(([key, label]) => (
+              <button
+                className={kind === key ? "active" : ""}
+                onClick={() => setKind(key)}
+                key={key}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="challenge-list" ref={listRef}>
           <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
@@ -260,78 +251,55 @@ export function App() {
           </div>
         </div>
       </aside>
-      <main className="route-main">
+      <main className="workbench-main">
         {challenge && node && ws && (
           <>
-            <section className="problem-head">
-              <div>
-                <span className="eyebrow">{challenge.move_spec_version}</span>
-                <h2>{challenge.challenge_id}</h2>
-              </div>
-              <div className={`target ${isTarget(node.state) ? "done" : ""}`}>
-                {isTarget(node.state) ? "✓ 已达目标" : "目标 (x, y)"}
-              </div>
-            </section>
-            <WordView state={node.state} />
-            <div className="metrics">
-              <span>
-                路径 <b>{node.depth}</b>
-              </span>
-              <span>
-                总长度 <b>{totalLength(node.state)}</b>
-              </span>
-              <span>
-                累计 work <b>{node.work}</b>
-              </span>
-              <span>
-                指数和{" "}
-                <b>
-                  {exponentSums(node.state[0]).join(",")} / {exponentSums(node.state[1]).join(",")}
-                </b>
-              </span>
-            </div>
-            <section className="branches">
-              <div className="section-title">
-                路线分支 <span>{branches.length} nodes · 倒序</span>
-              </div>
-              {branches.map((branch) => (
-                <button
-                  key={branch.id}
-                  className={branch.id === ws.selectedId ? "active" : ""}
-                  onClick={() => selectNode(branch.id)}
-                >
-                  <i>{branch.move == null ? "◆" : branch.move}</i>
-                  <span>{branch.name || `step ${branch.depth}`}</span>
-                  <code>
-                    {word(branch.state[0])} ; {word(branch.state[1])}
-                  </code>
-                  <small>Σ {totalLength(branch.state)}</small>
-                </button>
-              ))}
-            </section>
+            {challenge.move_spec_version === "ac-r2-v1" ? (
+              <PresentationWorkbench
+                state={node.state}
+                candidates={candidates}
+                hoverPreview={hovered}
+                ringVisible={ringVisible}
+                onPreview={setHovered}
+                onApply={apply}
+              />
+            ) : (
+              <div className="stable-note">Stable AC 保持只读，不编辑或验证 257 个 move。</div>
+            )}
           </>
         )}
       </main>
-      <aside className="tools">
-        <section>
-          <div className="section-title">原子 Move</div>
-          {challenge?.move_spec_version === "ac-r2-v1" ? (
-            <div className="moves">
-              {MOVES.map((formula, i) => {
-                const type = MOVE_TYPES[i];
-                return (
-                  <button key={i} title={formula} onClick={() => move(i)}>
-                    <b>{i}</b>
-                    <span className={`move-tag ${type}`}>{MOVE_LABELS[type]}</span>
-                    <code>{formula}</code>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="stable-note">Stable AC 第一版为只读，不编辑或验证 257 个 move。</div>
-          )}
-        </section>
+      <aside className="route-panel">
+        <div className="route-panel-head">
+          <span className="eyebrow">{challenge?.move_spec_version}</span>
+          <label className="ring-toggle">
+            <input
+              type="checkbox"
+              checked={ringVisible}
+              onChange={(e) => setRingVisible(e.target.checked)}
+            />
+            显示环图
+          </label>
+        </div>
+        {node && (
+          <div className="metrics">
+            <span>
+              路径 <b>{node.depth}</b>
+            </span>
+            <span>
+              总长度 <b>{totalLength(node.state)}</b>
+            </span>
+            <span>
+              work <b>{node.work}</b>
+            </span>
+            <span>
+              指数和{" "}
+              <b>
+                {exponentSums(node.state[0]).join(",")} / {exponentSums(node.state[1]).join(",")}
+              </b>
+            </span>
+          </div>
+        )}
         <section className="route-actions">
           <div className="section-title">路线操作</div>
           <div>
@@ -352,26 +320,20 @@ export function App() {
           />
           <button onClick={() => setShowChecker(true)}>步骤检查器</button>
           <button className="primary" onClick={validateAndExport}>
-            验证并导出
+            检查并导出
           </button>
         </section>
+        {ws && <RouteList nodes={branches} selectedId={ws.selectedId} onSelect={selectNode} />}
         <section className="known">
           <div className="section-title">
             已知本地路线 <span>{solutions.length}</span>
           </div>
-          {solutions.length ? (
-            solutions.map((s, i) => (
-              <button key={`${s.file}-${i}`} onClick={() => useSolution(s)}>
-                <b>{s.file}</b>
-                <span>
-                  {s.provenance}
-                  {s.submission_id ? ` #${s.submission_id}` : ""}
-                </span>
-              </button>
-            ))
-          ) : (
-            <p>尚无本地解。</p>
-          )}
+          {solutions.map((s, i) => (
+            <button key={`${s.file}-${i}`} onClick={() => useSolution(s)}>
+              <b>{s.file}</b>
+              <span>{s.provenance}</span>
+            </button>
+          ))}
         </section>
       </aside>
       {notice && (
@@ -379,31 +341,13 @@ export function App() {
           {notice}
         </div>
       )}
-      {showChecker && ws && node && (
-        <div className="checker">
-          <button className="close" onClick={() => setShowChecker(false)}>
-            ×
-          </button>
-          <h3>步骤检查器</h3>
-          <p>{selected} · 任意步骤跳转，无自动播放</p>
-          <div className="rings">
-            <Ring label="r₀" letters={node.state[0]} />
-            <Ring label="r₁" letters={node.state[1]} />
-          </div>
-          <ol>
-            {path.map((entry, i) => (
-              <li
-                key={entry.id}
-                className={entry.id === ws.selectedId ? "active" : ""}
-                onClick={() => selectNode(entry.id)}
-              >
-                <b>{i === 0 ? "初态" : `move ${entry.move}`}</b>
-                <span>{i === 0 ? "—" : MOVES[entry.move!]}</span>
-                <em>Σ {totalLength(entry.state)}</em>
-              </li>
-            ))}
-          </ol>
-        </div>
+      {showChecker && ws && (
+        <StepChecker
+          path={path}
+          selectedId={ws.selectedId}
+          onSelect={selectNode}
+          onClose={() => setShowChecker(false)}
+        />
       )}
     </div>
   );

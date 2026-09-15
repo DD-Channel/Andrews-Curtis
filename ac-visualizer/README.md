@@ -2,6 +2,12 @@
 
 React + Vite + TypeScript workspace for exploring, branching, comparing, replaying, and exporting rank-2 Andrews–Curtis (`ac-r2-v1`) simplification routes. Stable AC challenges are visible but intentionally read-only in this first release.
 
+The workbench uses the direct-manipulation UI specified in
+[docs/direct-manipulation-ui.md](docs/direct-manipulation-ui.md): fixed-width generator tokens,
+trace-backed hover/focus previews for all 14 AC moves, an optional ring projection, and direct
+single-click application. The route graph, IndexedDB schema, and Discovery TXT format remain
+compatible with the earlier workspace.
+
 ## Development
 
 Requires Node.js 22+ and pnpm 10.
@@ -12,6 +18,7 @@ pnpm dev
 pnpm test
 pnpm test:e2e
 pnpm build
+pnpm format:check
 ```
 
 `predev` and `prebuild` run the offline data preparation step automatically. Workspaces are versioned and autosaved in the browser's IndexedDB; they never write repository files.

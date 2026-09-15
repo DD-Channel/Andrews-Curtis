@@ -1,0 +1,242 @@
+import type { MoveCandidate } from "../application/move-candidates";
+import {
+  MOVES,
+  invert,
+  type MoveId,
+  type Presentation,
+  type RelatorIndex,
+  type Word,
+} from "../domain/ac";
+import { EffectBadge, MoveTag, TokenWord, generatorText } from "./primitives";
+
+type CandidateEvents = { onPreview(id: MoveId | null): void; onApply(id: MoveId): void };
+const accessible = (c: MoveCandidate) =>
+  `move ${c.moveId}, ${MOVES[c.moveId]}, target r${c.targetRelator}, length ${c.lengthDelta >= 0 ? "+" : ""}${c.lengthDelta}, ${c.cancellationCount} cancellations`;
+function CandidateButton({
+  candidate: c,
+  children,
+  onPreview,
+  onApply,
+  className = "",
+}: { candidate: MoveCandidate; children: React.ReactNode; className?: string } & CandidateEvents) {
+  return (
+    <button
+      className={`candidate ${className}`}
+      aria-label={accessible(c)}
+      onMouseEnter={() => onPreview(c.moveId)}
+      onMouseLeave={() => onPreview(null)}
+      onFocus={() => onPreview(c.moveId)}
+      onBlur={() => onPreview(null)}
+      onClick={() => onApply(c.moveId)}
+    >
+      {children}
+    </button>
+  );
+}
+function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
+  return (
+    <span className="candidate-tags">
+      <MoveTag moveId={candidate.moveId} kind={candidate.kind} />
+      <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+    </span>
+  );
+}
+export function RingProjection({ word, relator }: { word: Word; relator: RelatorIndex }) {
+  const n = Math.max(word.length, 1);
+  return (
+    <div className="ring-projection">
+      <svg viewBox="0 0 180 180" role="img" aria-label={`r${relator} ring projection, fixed cut`}>
+        <circle cx="90" cy="90" r="57" className="ring-track" />
+        {word.map((value, i) => {
+          const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
+          return (
+            <g key={i} transform={`translate(${90 + 57 * Math.cos(a)} ${90 + 57 * Math.sin(a)})`}>
+              <path
+                d={
+                  Math.abs(value) === 1
+                    ? "M-12-9H-4L0-5 4-9H12V9H4L0 5-4 9H-12Z"
+                    : "M-12-9H-4L0-5 4-9H12V9H-12Z"
+                }
+                className={`ring-token g${Math.abs(value)} ${value < 0 ? "inverse" : "positive"}`}
+              />
+              <text>{generatorText(value)}</text>
+            </g>
+          );
+        })}
+        <path d="M82 20h16l-8 12z" className="ring-cut" />
+        <text x="90" y="17" className="cut-label">
+          cut
+        </text>
+      </svg>
+    </div>
+  );
+}
+export function RelatorSurface({
+  relator,
+  word,
+  inverseCandidate,
+  conjugationCandidates,
+  ...events
+}: {
+  relator: RelatorIndex;
+  word: Word;
+  inverseCandidate: MoveCandidate;
+  conjugationCandidates: readonly MoveCandidate[];
+} & CandidateEvents) {
+  return (
+    <section className="relator-surface">
+      <div className="word-row original-row">
+        <div className="relator-heading">
+          <h3>
+            r<sub>{relator}</sub>
+          </h3>
+          <span>{word.length}</span>
+        </div>
+        <div className="linear-word" tabIndex={0} aria-label={`r${relator}, ${word.length} tokens`}>
+          <TokenWord word={word} />
+        </div>
+      </div>
+      <CandidateButton
+        candidate={inverseCandidate}
+        {...events}
+        className="inversion-preview word-row"
+      >
+        <CandidateTags candidate={inverseCandidate} />
+        <span className="inverse-word">
+          <TokenWord word={invert(word)} />
+        </span>
+      </CandidateButton>
+      <div className="conjugation-row">
+        <div className="conjugation-controls">
+          {conjugationCandidates.map((c) => (
+            <CandidateButton key={c.moveId} candidate={c} {...events}>
+              <CandidateTags candidate={c} />
+              <small>
+                {c.rotationInterpretation
+                  ? `循环${c.rotationInterpretation.direction === "left" ? "左" : "右"}移`
+                  : "普通共轭"}
+              </small>
+              <TokenWord word={c.result.after[relator]} compact dense />
+            </CandidateButton>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+export function MultiplicationCandidates({
+  candidates,
+  ...events
+}: { candidates: readonly MoveCandidate[] } & CandidateEvents) {
+  return (
+    <section className="multiplication">
+      <div className="operation-label">关系子乘法</div>
+      <div className="multiplication-grid">
+        {candidates.map((c) => {
+          const r = c.targetRelator;
+          return (
+            <CandidateButton key={c.moveId} candidate={c} {...events}>
+              <div className="multiplication-head">
+                <CandidateTags candidate={c} />
+                <b>{MOVES[c.moveId]}</b>
+              </div>
+              <div className="multiplication-stage">
+                <label>拼接</label>
+                <TokenWord
+                  word={c.result.unreduced[r]}
+                  trace={c.result.reduction[r]}
+                  compact
+                  dense
+                />
+                <label>结果</label>
+                <TokenWord word={c.result.after[r]} compact dense />
+              </div>
+              <span className="boundary" aria-label="concatenation boundary">
+                拼接边界
+              </span>
+            </CandidateButton>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
+  const r = candidate.targetRelator,
+    trace = candidate.result.reduction[r],
+    isLong =
+      Math.max(
+        candidate.result.before[r].length,
+        candidate.result.unreduced[r].length,
+        candidate.result.after[r].length,
+      ) > 26;
+  return (
+    <aside
+      className={`move-preview ${candidate.kind === "multiplication" ? "multiplication-preview" : "relator-preview"} ${isLong ? "wide-preview" : ""}`}
+      aria-live="polite"
+    >
+      <div className="preview-title">
+        <span>悬停预览</span>
+        <CandidateTags candidate={candidate} />
+        <b>{MOVES[candidate.moveId]}</b>
+      </div>
+      <div className="preview-stage">
+        <label>before</label>
+        <TokenWord word={candidate.result.before[r]} compact />
+        <label>unreduced</label>
+        <TokenWord word={candidate.result.unreduced[r]} trace={trace} compact />
+        <label>after</label>
+        <TokenWord word={candidate.result.after[r]} compact />
+      </div>
+    </aside>
+  );
+}
+export function PresentationWorkbench({
+  state,
+  candidates,
+  hoverPreview,
+  ringVisible,
+  onPreview,
+  onApply,
+}: {
+  state: Presentation;
+  candidates: readonly MoveCandidate[];
+  hoverPreview: MoveId | null;
+  ringVisible: boolean;
+} & CandidateEvents) {
+  const active = candidates.find((c) => c.moveId === hoverPreview);
+  return (
+    <div className={`presentation-layout ${ringVisible ? "" : "rings-hidden"}`}>
+      <div className="presentation-workbench">
+        <RelatorSurface
+          relator={0}
+          word={state[0]}
+          inverseCandidate={candidates[0]}
+          conjugationCandidates={candidates.slice(6, 10)}
+          onPreview={onPreview}
+          onApply={onApply}
+        />
+        <MultiplicationCandidates
+          candidates={candidates.slice(2, 6)}
+          onPreview={onPreview}
+          onApply={onApply}
+        />
+        <RelatorSurface
+          relator={1}
+          word={state[1]}
+          inverseCandidate={candidates[1]}
+          conjugationCandidates={candidates.slice(10, 14)}
+          onPreview={onPreview}
+          onApply={onApply}
+        />
+      </div>
+      {ringVisible && (
+        <aside className="rings-column">
+          <RingProjection word={state[0]} relator={0} />
+          <RingProjection word={state[1]} relator={1} />
+        </aside>
+      )}
+      {active && <MovePreview candidate={active} />}
+    </div>
+  );
+}

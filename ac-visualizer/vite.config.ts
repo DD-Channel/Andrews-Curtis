@@ -4,5 +4,5 @@ export default defineConfig({
   plugins: [react()],
   base: "./",
   publicDir: "data",
-  test: { environment: "jsdom", include: ["tests/**/*.test.ts"] },
+  test: { environment: "jsdom", include: ["tests/**/*.test.{ts,tsx}"] },
 });

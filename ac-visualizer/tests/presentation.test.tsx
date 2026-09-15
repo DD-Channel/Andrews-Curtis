@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { deriveMoveCandidates } from "../src/application/move-candidates";
+import { freeReduceWithTrace } from "../src/domain/ac";
+import { PresentationWorkbench } from "../src/ui/presentation";
+import { GeneratorToken, TokenWord } from "../src/ui/primitives";
+describe("direct presentation controls", () => {
+  it("gives every generator redundant classes and an accessible name", () => {
+    const { container, rerender } = render(<GeneratorToken value={1} />);
+    expect(screen.getByLabelText("x").className).toContain("g1");
+    expect(screen.getByLabelText("x").className).toContain("positive");
+    expect(screen.getByLabelText("x").className).toContain("normal");
+    rerender(<GeneratorToken value={-2} />);
+    expect(screen.getByLabelText("y inverse").className).toContain("g2");
+    expect(screen.getByLabelText("y inverse").className).toContain("inverse");
+    expect(container.querySelectorAll(".generator-token")).toHaveLength(1);
+  });
+  it("preserves original trace indices when a long word is compacted", () => {
+    const word = [...Array(28).fill(1), 2, -2] as const;
+    const trace = freeReduceWithTrace(word).trace;
+    const { container } = render(<TokenWord word={word} trace={trace} compact />);
+    expect(container.querySelector('[aria-label="y"]')?.className).toContain("cancelling");
+    expect(container.querySelector('[aria-label="y inverse"]')?.className).toContain("cancelling");
+  });
+  it("previews on focus and applies once on click", () => {
+    const preview = vi.fn(),
+      apply = vi.fn();
+    const state = [
+        [1, 2],
+        [-2, 1],
+      ] as const,
+      candidates = deriveMoveCandidates(state);
+    render(
+      <PresentationWorkbench
+        state={state}
+        candidates={candidates}
+        hoverPreview={null}
+        ringVisible={false}
+        onPreview={preview}
+        onApply={apply}
+      />,
+    );
+    const control = screen.getByRole("button", { name: /^move 2,/ });
+    expect(control.getAttribute("aria-label")).toContain("cancellations");
+    fireEvent.focus(control);
+    expect(preview).toHaveBeenCalledWith(2);
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(control);
+    expect(apply).toHaveBeenCalledWith(2);
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+  it("expands long hover previews to the wide variant", () => {
+    const state = [[...Array(27).fill(1)], [2]] as const;
+    const candidates = deriveMoveCandidates(state);
+    const { container } = render(
+      <PresentationWorkbench
+        state={state}
+        candidates={candidates}
+        hoverPreview={0}
+        ringVisible={false}
+        onPreview={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".move-preview")?.className).toContain("wide-preview");
+  });
+});

@@ -1,5 +1,8 @@
-export type Word = number[];
-export type Presentation = [Word, Word];
+export type Generator = 1 | -1 | 2 | -2;
+export type Word = readonly Generator[];
+export type Presentation = readonly [Word, Word];
+export type MoveId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+export type RelatorIndex = 0 | 1;
 export const TARGET: Presentation = [[1], [2]];
 export const MOVE_SPEC_VERSION = "ac-r2-v1";
 export const MOVES = [
@@ -18,28 +21,135 @@ export const MOVES = [
   "r₁ ← yr₁y⁻¹",
   "r₁ ← y⁻¹r₁y",
 ] as const;
-export function freeReduce(word: readonly number[]): Word {
-  const out: number[] = [];
-  for (const x of word) out.at(-1) === -x ? out.pop() : out.push(x);
-  return out;
+
+export type SourceKind = "target" | "other" | "other-inverse" | "conjugator";
+export interface SourceToken {
+  readonly value: Generator;
+  readonly sourceIndex: number;
+  readonly source: SourceKind;
 }
-export const invert = (word: readonly number[]): Word => [...word].reverse().map((x) => -x);
-export function applyMove(state: Presentation, move: number): Presentation {
-  const [r0, r1] = state;
-  if (move === 0) return [invert(r0), [...r1]];
-  if (move === 1) return [[...r0], invert(r1)];
-  if (move === 2) return [freeReduce([...r0, ...r1]), [...r1]];
-  if (move === 3) return [freeReduce([...r0, ...invert(r1)]), [...r1]];
-  if (move === 4) return [[...r0], freeReduce([...r1, ...r0])];
-  if (move === 5) return [[...r0], freeReduce([...r1, ...invert(r0)])];
-  if (move >= 6 && move <= 13) {
-    const i = move < 10 ? 0 : 1,
-      g = [1, -1, 2, -2][move - (i ? 10 : 6)],
-      next: Presentation = [[...r0], [...r1]];
-    next[i] = freeReduce([g, ...next[i], -g]);
-    return next;
+export interface Cancellation {
+  readonly leftSourceIndex: number;
+  readonly rightSourceIndex: number;
+  readonly generator: 1 | 2;
+}
+export interface ReductionTrace {
+  readonly sourceTokens: readonly SourceToken[];
+  readonly cancellations: readonly Cancellation[];
+  readonly survivingSourceIndices: readonly number[];
+}
+export interface ReductionResult {
+  readonly word: Word;
+  readonly trace: ReductionTrace;
+}
+export interface MoveResult {
+  readonly moveId: MoveId;
+  readonly before: Presentation;
+  readonly unreduced: Presentation;
+  readonly after: Presentation;
+  readonly reduction: readonly [ReductionTrace, ReductionTrace];
+  readonly targetRelator: RelatorIndex;
+  readonly totalLengthBefore: number;
+  readonly totalLengthAfter: number;
+}
+
+const isGenerator = (v: number): v is Generator => v === 1 || v === -1 || v === 2 || v === -2;
+export function asPresentation(
+  value: readonly [readonly number[], readonly number[]],
+): Presentation {
+  if (!value[0].every(isGenerator) || !value[1].every(isGenerator))
+    throw new TypeError("presentation contains a generator outside ±1, ±2");
+  return value as Presentation;
+}
+const sourcesFor = (word: Word, source: SourceKind = "target"): SourceToken[] =>
+  word.map((value, sourceIndex) => ({ value, sourceIndex, source }));
+export function freeReduceWithTrace(
+  word: Word,
+  sources: readonly SourceToken[] = sourcesFor(word),
+): ReductionResult {
+  if (sources.length !== word.length) throw new RangeError("source/token length mismatch");
+  const stack: number[] = [],
+    cancellations: Cancellation[] = [];
+  for (let i = 0; i < word.length; i++) {
+    const left = stack.at(-1);
+    if (left !== undefined && word[left] === -word[i]) {
+      stack.pop();
+      cancellations.push({
+        leftSourceIndex: left,
+        rightSourceIndex: i,
+        generator: Math.abs(word[i]) as 1 | 2,
+      });
+    } else stack.push(i);
   }
-  throw new RangeError(`bad move id: ${move}`);
+  return {
+    word: stack.map((i) => word[i]),
+    trace: {
+      sourceTokens: sources.map((s, i) => ({ ...s, sourceIndex: i })),
+      cancellations,
+      survivingSourceIndices: stack,
+    },
+  };
+}
+export const freeReduce = (word: Word): Word => freeReduceWithTrace(word).word;
+export const invert = (word: Word): Word => [...word].reverse().map((x) => -x as Generator);
+const identityTrace = (word: Word): ReductionTrace => ({
+  sourceTokens: sourcesFor(word),
+  cancellations: [],
+  survivingSourceIndices: word.map((_, i) => i),
+});
+
+export function applyMoveDetailed(state: Presentation, moveId: MoveId): MoveResult {
+  const before: Presentation = [[...state[0]], [...state[1]]];
+  const targetRelator: RelatorIndex =
+    moveId === 1 || (moveId >= 4 && moveId <= 5) || moveId >= 10 ? 1 : 0;
+  let targetWord: Word, sources: SourceToken[];
+  if (moveId <= 1) {
+    targetWord = invert(state[targetRelator]);
+    sources = sourcesFor(targetWord);
+  } else if (moveId <= 5) {
+    const other: RelatorIndex = targetRelator === 0 ? 1 : 0,
+      inverseOther = moveId === 3 || moveId === 5;
+    const appended = inverseOther ? invert(state[other]) : state[other];
+    targetWord = [...state[targetRelator], ...appended];
+    sources = [
+      ...sourcesFor(state[targetRelator]),
+      ...sourcesFor(appended, inverseOther ? "other-inverse" : "other"),
+    ];
+  } else {
+    const offset = targetRelator === 0 ? 6 : 10,
+      g = [1, -1, 2, -2][moveId - offset] as Generator;
+    targetWord = [g, ...state[targetRelator], -g as Generator];
+    sources = [
+      { value: g, sourceIndex: 0, source: "conjugator" },
+      ...sourcesFor(state[targetRelator]),
+      { value: -g as Generator, sourceIndex: targetWord.length - 1, source: "conjugator" },
+    ];
+  }
+  const reduced = freeReduceWithTrace(targetWord, sources);
+  const unreduced: [Word, Word] = [[...state[0]], [...state[1]]],
+    after: [Word, Word] = [[...state[0]], [...state[1]]];
+  unreduced[targetRelator] = targetWord;
+  after[targetRelator] = reduced.word;
+  const reduction: [ReductionTrace, ReductionTrace] = [
+    identityTrace(state[0]),
+    identityTrace(state[1]),
+  ];
+  reduction[targetRelator] = reduced.trace;
+  return {
+    moveId,
+    before,
+    unreduced,
+    after,
+    reduction,
+    targetRelator,
+    totalLengthBefore: totalLength(before),
+    totalLengthAfter: totalLength(after),
+  };
+}
+export function applyMove(state: Presentation, move: number): Presentation {
+  if (!Number.isInteger(move) || move < 0 || move > 13)
+    throw new RangeError(`bad move id: ${move}`);
+  return applyMoveDetailed(state, move as MoveId).after;
 }
 export const totalLength = (s: Presentation) => s[0].length + s[1].length;
 export const stateKey = (s: Presentation) => JSON.stringify(s);
