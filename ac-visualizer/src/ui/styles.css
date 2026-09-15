@@ -933,6 +933,37 @@ button {
   overflow: hidden;
   padding-inline: 16px;
 }
+.conjugation-preview-stage {
+  overflow: hidden;
+}
+.conjugation-preview-word {
+  --token-size: 34px;
+  display: inline-flex;
+  justify-content: center;
+  gap: var(--token-gap);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.conjugation-fill-slot {
+  visibility: hidden;
+}
+.conjugation-cancelled-slot {
+  clip-path: none;
+  color: transparent;
+  background: transparent;
+  border: 2px dashed #a56b58;
+  box-shadow: none;
+}
+.conjugation-preview-word > .token-ellipsis {
+  clip-path: none;
+  color: #667066;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
 .move-preview.wide-preview {
   width: 90vw;
 }

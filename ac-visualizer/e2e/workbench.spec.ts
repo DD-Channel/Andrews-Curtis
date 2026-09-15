@@ -11,10 +11,20 @@ test("direct moves, branching, checker, export validation, and ring preference",
   await expect(page.locator(".route-list > button")).toHaveCount(initialNodes);
   await inversion.click();
   await page.getByRole("button", { name: /^move 2,/ }).click();
-  await page
-    .getByRole("button", { name: /^move 6,/ })
+  const conjugation = page.getByRole("button", { name: /^move 6,/ }).first();
+  await conjugation.focus();
+  const previewTokenWidth = await page
+    .locator(
+      ".conjugation-preview-word .generator-token:not(.conjugation-fill-slot):not(.conjugation-cancelled-slot):not(.token-ellipsis)",
+    )
     .first()
-    .click();
+    .evaluate((element) => element.getBoundingClientRect().width);
+  const previewEmptyWidth = await page
+    .locator(".conjugation-fill-slot")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(previewEmptyWidth).toBeCloseTo(previewTokenWidth, 4);
+  await conjugation.click();
   await expect(page.locator(".route-list > button").first()).toContainText("6共轭");
   await page.locator(".route-list > button").last().click();
   await page.getByRole("button", { name: /^move 1,/ }).click();

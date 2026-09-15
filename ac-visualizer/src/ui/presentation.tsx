@@ -2,6 +2,7 @@ import type { MoveCandidate } from "../application/move-candidates";
 import {
   MOVES,
   invert,
+  type Generator,
   type MoveId,
   type Presentation,
   type RelatorIndex,
@@ -38,6 +39,47 @@ function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
     <span className="candidate-tags">
       <MoveTag moveId={candidate.moveId} kind={candidate.kind} />
       <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+    </span>
+  );
+}
+type ConjugationSlot = Generator | "fill" | "cancelled";
+function ConjugationPreviewWord({ slots }: { slots: readonly ConjugationSlot[] }) {
+  const edgeLimit = 9;
+  const folded = slots.length > edgeLimit * 2;
+  const shown: readonly (ConjugationSlot | "ellipsis")[] = folded
+    ? [...slots.slice(0, edgeLimit), "ellipsis", ...slots.slice(-edgeLimit)]
+    : slots;
+  return (
+    <span
+      className={`conjugation-preview-word ${folded ? "folded" : "not-folded"}`}
+      aria-label={`${
+        slots
+          .filter((value): value is Generator => typeof value === "number")
+          .map(generatorText)
+          .join(" ") || "1"
+      }`}
+    >
+      {shown.map((value, index) =>
+        value === "ellipsis" ? (
+          <span className="generator-token token-ellipsis" key="ellipsis">
+            …
+          </span>
+        ) : value === "fill" ? (
+          <span
+            className="generator-token conjugation-fill-slot"
+            aria-hidden="true"
+            key={`fill-${index}`}
+          />
+        ) : value === "cancelled" ? (
+          <span
+            className="generator-token conjugation-cancelled-slot"
+            aria-label="cancelled token position"
+            key={`cancelled-${index}`}
+          />
+        ) : (
+          <GeneratorToken key={`${index}-${value}`} value={value} />
+        ),
+      )}
     </span>
   );
 }
@@ -265,7 +307,17 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
         candidate.result.before[r].length,
         candidate.result.unreduced[r].length,
         candidate.result.after[r].length,
-      ) > 26;
+      ) > 26,
+    conjugationSlots = candidate.result.before[r].length + 2;
+  const beforeSlots: ConjugationSlot[] = ["fill", ...candidate.result.before[r], "fill"];
+  const afterSlots: ConjugationSlot[] = Array.from(
+    { length: conjugationSlots },
+    () => "cancelled" as const,
+  );
+  if (candidate.kind === "conjugation")
+    trace.survivingSourceIndices.forEach((sourceIndex, resultIndex) => {
+      afterSlots[sourceIndex] = candidate.result.after[r][resultIndex];
+    });
   return (
     <aside
       className={`move-preview ${candidate.kind === "multiplication" ? "multiplication-preview" : "relator-preview"} ${isLong ? "wide-preview" : ""}`}
@@ -278,6 +330,15 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
       </div>
       {candidate.kind === "multiplication" ? (
         <MultiplicationJoin candidate={candidate} />
+      ) : candidate.kind === "conjugation" ? (
+        <div className="preview-stage conjugation-preview-stage">
+          <label>before</label>
+          <ConjugationPreviewWord slots={beforeSlots} />
+          <label>unreduced</label>
+          <ConjugationPreviewWord slots={candidate.result.unreduced[r]} />
+          <label>after</label>
+          <ConjugationPreviewWord slots={afterSlots} />
+        </div>
       ) : (
         <div className="preview-stage">
           <label>before</label>

@@ -83,4 +83,24 @@ describe("direct presentation controls", () => {
       container.querySelectorAll(".move-preview .boundary-result .token-ellipsis"),
     ).toHaveLength(2);
   });
+  it("folds the middle of long conjugation preview rows", () => {
+    const state = [[...Array(27).fill(1)], [2]] as const;
+    const candidates = deriveMoveCandidates(state);
+    const { container } = render(
+      <PresentationWorkbench
+        state={state}
+        candidates={candidates}
+        hoverPreview={6}
+        ringVisible={false}
+        onPreview={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
+    const rows = container.querySelectorAll(".conjugation-preview-word");
+    expect(rows).toHaveLength(3);
+    expect(container.querySelectorAll(".conjugation-preview-word .token-ellipsis")).toHaveLength(3);
+    expect(rows[0].querySelectorAll(".conjugation-fill-slot")).toHaveLength(2);
+    expect(rows[1].querySelectorAll(".conjugation-fill-slot")).toHaveLength(0);
+    expect(rows[2].querySelectorAll(".conjugation-cancelled-slot")).toHaveLength(2);
+  });
 });
