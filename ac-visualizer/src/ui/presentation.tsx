@@ -42,42 +42,79 @@ function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
     </span>
   );
 }
-type ConjugationSlot = Generator | "fill" | "cancelled";
-function ConjugationPreviewWord({ slots }: { slots: readonly ConjugationSlot[] }) {
-  const edgeLimit = 9;
+type ConjugationSlot =
+  Generator | "fill" | "removed" | { readonly value: Generator; readonly introduced: true };
+function conjugationSlotRows(candidate: MoveCandidate) {
+  const r = candidate.targetRelator;
+  const trace = candidate.result.reduction[r];
+  const before: ConjugationSlot[] = ["fill", ...candidate.result.before[r], "fill"];
+  const unreduced: ConjugationSlot[] = trace.sourceTokens.map((token) =>
+    token.source === "conjugator" ? { value: token.value, introduced: true } : token.value,
+  );
+  const after: ConjugationSlot[] = Array.from({ length: before.length }, () => "fill" as const);
+  const resultIndexBySource = new Map(
+    trace.survivingSourceIndices.map((sourceIndex, resultIndex) => [sourceIndex, resultIndex]),
+  );
+  trace.sourceTokens.forEach((token, sourceIndex) => {
+    const resultIndex = resultIndexBySource.get(sourceIndex);
+    if (resultIndex !== undefined)
+      after[sourceIndex] =
+        token.source === "conjugator"
+          ? { value: candidate.result.after[r][resultIndex], introduced: true }
+          : candidate.result.after[r][resultIndex];
+    else if (token.source === "target") after[sourceIndex] = "removed";
+  });
+  return { before, unreduced, after };
+}
+function ConjugationPreviewWord({
+  slots,
+  dense = false,
+}: {
+  slots: readonly ConjugationSlot[];
+  dense?: boolean;
+}) {
+  const edgeLimit = dense ? 7 : 9;
   const folded = slots.length > edgeLimit * 2;
   const shown: readonly (ConjugationSlot | "ellipsis")[] = folded
     ? [...slots.slice(0, edgeLimit), "ellipsis", ...slots.slice(-edgeLimit)]
     : slots;
   return (
     <span
-      className={`conjugation-preview-word ${folded ? "folded" : "not-folded"}`}
+      className={`conjugation-preview-word ${dense ? "dense" : ""} ${folded ? "folded" : "not-folded"}`}
       aria-label={`${
         slots
-          .filter((value): value is Generator => typeof value === "number")
+          .filter((value) => value !== "fill" && value !== "removed")
+          .map((value) => (typeof value === "number" ? value : value.value))
           .map(generatorText)
           .join(" ") || "1"
       }`}
     >
       {shown.map((value, index) =>
         value === "ellipsis" ? (
-          <span className="generator-token token-ellipsis" key="ellipsis">
+          <span className={`generator-token token-ellipsis ${dense ? "dense" : ""}`} key="ellipsis">
             …
           </span>
         ) : value === "fill" ? (
           <span
-            className="generator-token conjugation-fill-slot"
+            className={`generator-token conjugation-fill-slot ${dense ? "dense" : ""}`}
             aria-hidden="true"
             key={`fill-${index}`}
           />
-        ) : value === "cancelled" ? (
+        ) : value === "removed" ? (
           <span
-            className="generator-token conjugation-cancelled-slot"
-            aria-label="cancelled token position"
-            key={`cancelled-${index}`}
+            className={`generator-token conjugation-removed-slot ${dense ? "dense" : ""}`}
+            aria-label="removed token position"
+            key={`removed-${index}`}
+          />
+        ) : typeof value === "object" ? (
+          <GeneratorToken
+            key={`${index}-${value.value}`}
+            value={value.value}
+            state="introduced"
+            dense={dense}
           />
         ) : (
-          <GeneratorToken key={`${index}-${value}`} value={value} />
+          <GeneratorToken key={`${index}-${value}`} value={value} dense={dense} />
         ),
       )}
     </span>
@@ -265,7 +302,7 @@ export function RelatorSurface({
                   ? `循环${c.rotationInterpretation.direction === "left" ? "左" : "右"}移`
                   : "普通共轭"}
               </small>
-              <TokenWord word={c.result.after[relator]} compact dense />
+              <ConjugationPreviewWord slots={conjugationSlotRows(c).after} dense />
             </CandidateButton>
           ))}
         </div>
@@ -307,17 +344,9 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
         candidate.result.before[r].length,
         candidate.result.unreduced[r].length,
         candidate.result.after[r].length,
-      ) > 26,
-    conjugationSlots = candidate.result.before[r].length + 2;
-  const beforeSlots: ConjugationSlot[] = ["fill", ...candidate.result.before[r], "fill"];
-  const afterSlots: ConjugationSlot[] = Array.from(
-    { length: conjugationSlots },
-    () => "cancelled" as const,
-  );
-  if (candidate.kind === "conjugation")
-    trace.survivingSourceIndices.forEach((sourceIndex, resultIndex) => {
-      afterSlots[sourceIndex] = candidate.result.after[r][resultIndex];
-    });
+      ) > 26;
+  const conjugationRows =
+    candidate.kind === "conjugation" ? conjugationSlotRows(candidate) : undefined;
   return (
     <aside
       className={`move-preview ${candidate.kind === "multiplication" ? "multiplication-preview" : "relator-preview"} ${isLong ? "wide-preview" : ""}`}
@@ -333,11 +362,11 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
       ) : candidate.kind === "conjugation" ? (
         <div className="preview-stage conjugation-preview-stage">
           <label>before</label>
-          <ConjugationPreviewWord slots={beforeSlots} />
+          <ConjugationPreviewWord slots={conjugationRows!.before} />
           <label>unreduced</label>
-          <ConjugationPreviewWord slots={candidate.result.unreduced[r]} />
+          <ConjugationPreviewWord slots={conjugationRows!.unreduced} />
           <label>after</label>
-          <ConjugationPreviewWord slots={afterSlots} />
+          <ConjugationPreviewWord slots={conjugationRows!.after} />
         </div>
       ) : (
         <div className="preview-stage">

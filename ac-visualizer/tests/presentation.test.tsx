@@ -96,11 +96,46 @@ describe("direct presentation controls", () => {
         onApply={vi.fn()}
       />,
     );
-    const rows = container.querySelectorAll(".conjugation-preview-word");
+    const rows = container.querySelectorAll(".move-preview .conjugation-preview-word");
     expect(rows).toHaveLength(3);
-    expect(container.querySelectorAll(".conjugation-preview-word .token-ellipsis")).toHaveLength(3);
+    expect(
+      container.querySelectorAll(".move-preview .conjugation-preview-word .token-ellipsis"),
+    ).toHaveLength(3);
     expect(rows[0].querySelectorAll(".conjugation-fill-slot")).toHaveLength(2);
     expect(rows[1].querySelectorAll(".conjugation-fill-slot")).toHaveLength(0);
-    expect(rows[2].querySelectorAll(".conjugation-cancelled-slot")).toHaveLength(2);
+    expect(rows[1].querySelectorAll(".generator-token.introduced")).toHaveLength(2);
+    expect(rows[2].querySelectorAll(".conjugation-removed-slot")).toHaveLength(1);
+    expect(rows[2].querySelectorAll(".generator-token.introduced")).toHaveLength(1);
+    expect(rows[2].querySelectorAll(".conjugation-fill-slot")).toHaveLength(1);
+    const compactResult = container.querySelector(
+      '.conjugation-controls [aria-label^="move 6,"] .conjugation-preview-word',
+    );
+    expect(compactResult?.querySelectorAll(".generator-token.introduced.dense")).toHaveLength(1);
+    expect(compactResult?.querySelectorAll(".conjugation-removed-slot.dense")).toHaveLength(1);
+    expect(compactResult?.querySelectorAll(".conjugation-fill-slot.dense")).toHaveLength(1);
+  });
+  it("shows only net additions or removals in conjugation results", () => {
+    const renderPreview = (word: readonly (1 | -1 | 2 | -2)[]) =>
+      render(
+        <PresentationWorkbench
+          state={[word, [2]]}
+          candidates={deriveMoveCandidates([word, [2]])}
+          hoverPreview={6}
+          ringVisible={false}
+          onPreview={vi.fn()}
+          onApply={vi.fn()}
+        />,
+      );
+    const additions = renderPreview([2]).container.querySelector(
+      ".move-preview .conjugation-preview-word:last-child",
+    );
+    expect(additions?.querySelectorAll(".introduced")).toHaveLength(2);
+    expect(additions?.querySelectorAll(".conjugation-removed-slot")).toHaveLength(0);
+
+    const removals = renderPreview([-1, 2, 1]).container.querySelector(
+      ".move-preview .conjugation-preview-word:last-child",
+    );
+    expect(removals?.querySelectorAll(".introduced")).toHaveLength(0);
+    expect(removals?.querySelectorAll(".conjugation-removed-slot")).toHaveLength(2);
   });
 });

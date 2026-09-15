@@ -15,15 +15,27 @@ test("direct moves, branching, checker, export validation, and ring preference",
   await conjugation.focus();
   const previewTokenWidth = await page
     .locator(
-      ".conjugation-preview-word .generator-token:not(.conjugation-fill-slot):not(.conjugation-cancelled-slot):not(.token-ellipsis)",
+      ".move-preview .conjugation-preview-word .generator-token:not(.conjugation-fill-slot):not(.conjugation-removed-slot):not(.token-ellipsis)",
     )
     .first()
     .evaluate((element) => element.getBoundingClientRect().width);
   const previewEmptyWidth = await page
-    .locator(".conjugation-fill-slot")
+    .locator(".move-preview .conjugation-fill-slot")
     .first()
     .evaluate((element) => element.getBoundingClientRect().width);
   expect(previewEmptyWidth).toBeCloseTo(previewTokenWidth, 4);
+  const previewRowBox = await page
+    .locator(".move-preview .conjugation-preview-word")
+    .nth(1)
+    .boundingBox();
+  const introducedBox = await page
+    .locator(".move-preview .generator-token.introduced")
+    .first()
+    .boundingBox();
+  expect(introducedBox!.y - previewRowBox!.y).toBeGreaterThanOrEqual(4);
+  expect(
+    previewRowBox!.y + previewRowBox!.height - introducedBox!.y - introducedBox!.height,
+  ).toBeGreaterThanOrEqual(4);
   await conjugation.click();
   await expect(page.locator(".route-list > button").first()).toContainText("6共轭");
   await page.locator(".route-list > button").last().click();
