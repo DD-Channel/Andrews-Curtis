@@ -1,0 +1,581 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #20251e;
+  background: #e8eadf;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+.app {
+  height: 100vh;
+  display: grid;
+  grid-template: 72px 1fr / 270px minmax(480px, 1fr) 330px;
+}
+.app > header {
+  grid-column: 1 / 4;
+  background: #171c17;
+  color: #f5f1df;
+  display: flex;
+  align-items: center;
+  padding: 0 22px;
+  gap: 22px;
+  border-bottom: 3px solid #d6a84a;
+}
+.app > header > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.app h1 {
+  font: 700 22px Georgia;
+  margin: 0;
+}
+.app header p {
+  color: #aeb7aa;
+  font-size: 13px;
+}
+.mark {
+  background: #d6a84a;
+  color: #171c17;
+  font-weight: 900;
+  padding: 7px;
+  border-radius: 3px;
+}
+.dataset {
+  margin-left: auto;
+  color: #8e9a8b;
+  font: 11px ui-monospace;
+}
+.library,
+.route {
+  background: #f3f1e8;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+}
+.library {
+  border-right: 1px solid #c8c9bc;
+}
+.route {
+  border-left: 1px solid #c8c9bc;
+}
+.section-title {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 12px;
+}
+.section-title span {
+  float: right;
+  color: #7b8374;
+  font-weight: 500;
+}
+.library > input,
+.inspector input,
+.inspector textarea,
+.inspector select {
+  width: 100%;
+  border: 1px solid #c2c5b7;
+  background: #fffdf5;
+  border-radius: 4px;
+  padding: 9px;
+}
+.tabs,
+.metrics,
+.canvas-actions,
+.rings {
+  display: flex;
+}
+.tabs {
+  margin: 10px 0;
+}
+.tabs button {
+  flex: 1;
+  border: 0;
+  border-bottom: 2px solid #c8c9bc;
+  background: none;
+  padding: 7px;
+  color: #6b7267;
+}
+.tabs .active {
+  color: #193c29;
+  border-color: #bb7f24;
+  font-weight: 700;
+}
+.challenge-list {
+  min-height: 0;
+  overflow: auto;
+}
+.challenge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 54px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid #d9dbd0;
+  background: transparent;
+  padding: 8px;
+}
+.challenge b {
+  display: block;
+  font: 700 13px ui-monospace;
+}
+.challenge span {
+  color: #788075;
+  font-size: 11px;
+}
+.challenge em {
+  float: right;
+  color: #9a6316;
+}
+.challenge.selected,
+.tree button.active,
+.checker li.active {
+  background: #dce5d8;
+}
+.challenge.selected {
+  border-left: 3px solid #28583b;
+}
+.canvas {
+  overflow: auto;
+  padding: 28px 34px;
+  background: #e9eadf;
+}
+.problem-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.problem-head h2 {
+  font: 700 30px Georgia;
+  margin: 3px 0 18px;
+}
+.eyebrow {
+  font: 11px ui-monospace;
+  color: #687262;
+}
+.target {
+  border: 1px solid #999f91;
+  padding: 8px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.target.done {
+  background: #24583a;
+  color: white;
+}
+.relators {
+  display: grid;
+  gap: 10px;
+}
+.relators > div {
+  background: #fcfaf1;
+  border: 1px solid #c8c9bc;
+  border-left: 4px solid #344e3b;
+  padding: 16px;
+  display: flex;
+  gap: 18px;
+}
+.relators code {
+  word-break: break-all;
+  font: 16px/1.7 ui-monospace;
+}
+.metrics {
+  gap: 5px;
+  margin: 12px 0 24px;
+}
+.metrics span {
+  background: #d8dbd0;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+.moves > div:last-child {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.moves button {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  border: 1px solid #c5c8bb;
+  background: #f8f6ed;
+  padding: 7px;
+  cursor: pointer;
+}
+.moves button:hover {
+  border-color: #a66b1b;
+  background: #fff;
+}
+.moves button b {
+  background: #223d2d;
+  color: white;
+  width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  margin-right: 9px;
+}
+.moves button span {
+  font: 12px ui-monospace;
+}
+.known {
+  margin-top: 24px;
+}
+.known button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid #ccd0c3;
+  background: transparent;
+  text-align: left;
+}
+.known button span {
+  color: #71796c;
+  font-size: 11px;
+}
+.canvas-actions {
+  position: sticky;
+  bottom: 0;
+  background: #e9eadfee;
+  backdrop-filter: blur(5px);
+  padding: 14px 0;
+  gap: 7px;
+}
+.canvas-actions button {
+  border: 1px solid #a7ac9f;
+  background: #f9f7ef;
+  padding: 8px 11px;
+}
+.canvas-actions .primary {
+  margin-left: auto;
+  background: #ad711e;
+  color: white;
+  border-color: #8c5912;
+}
+.notice {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  background: #202820;
+  color: white;
+  padding: 12px 18px;
+  z-index: 5;
+}
+.tree {
+  overflow: auto;
+  min-height: 120px;
+  max-height: 38vh;
+  border-bottom: 1px solid #ccc;
+}
+.tree button {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: 0;
+  background: none;
+  padding-block: 7px;
+  text-align: left;
+}
+.tree i {
+  font-style: normal;
+  color: #a46718;
+  font: bold 11px ui-monospace;
+}
+.tree small {
+  margin-left: auto;
+}
+.inspector {
+  display: grid;
+  gap: 12px;
+  padding-top: 15px;
+  overflow: auto;
+}
+.inspector label {
+  font-size: 11px;
+  font-weight: 700;
+}
+.inspector textarea {
+  height: 72px;
+  resize: vertical;
+  margin-top: 5px;
+}
+.inspector input,
+.inspector select {
+  margin-top: 5px;
+}
+.inspector .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.check input {
+  width: auto;
+  margin: 0;
+}
+.duplicate {
+  font-size: 11px;
+  padding: 8px;
+  background: #f6ddb4;
+}
+.comparison {
+  border-top: 2px solid #ba7b20;
+  padding-top: 12px;
+}
+.comparison > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.comparison .relators > div {
+  display: block;
+  padding: 6px;
+  border-left-width: 2px;
+}
+.comparison code {
+  font-size: 9px;
+}
+.comparison p {
+  font: 11px ui-monospace;
+}
+.stable-note {
+  margin-top: 20px;
+  padding: 16px;
+  background: #e1d8bd;
+  border-left: 4px solid #ad711e;
+}
+.checker {
+  position: fixed;
+  z-index: 4;
+  inset: 88px 350px 18px 290px;
+  background: #faf8ef;
+  border: 1px solid #92998d;
+  box-shadow: 0 16px 60px #18201955;
+  padding: 22px;
+  overflow: auto;
+}
+.close {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  border: 0;
+  background: none;
+  font-size: 24px;
+}
+.checker > input {
+  width: 100%;
+}
+.rings {
+  justify-content: center;
+}
+.ring {
+  width: 190px;
+  text-align: center;
+}
+.ring svg {
+  width: 100%;
+}
+.ring .track {
+  fill: none;
+  stroke: #adb4a6;
+  stroke-width: 2;
+}
+.ring g circle {
+  fill: #31533b;
+}
+.ring g circle.neg {
+  fill: #ae6c25;
+}
+.ring text {
+  fill: white;
+  text-anchor: middle;
+  font-size: 10px;
+  dominant-baseline: middle;
+}
+.ring .cut {
+  fill: #ca8d2b;
+}
+.checker ol {
+  list-style: none;
+  padding: 0;
+}
+.checker li {
+  display: grid;
+  grid-template-columns: 100px 1fr 70px;
+  padding: 8px;
+  border-bottom: 1px solid #ddd;
+  cursor: pointer;
+}
+.checker li em {
+  text-align: right;
+}
+.loading {
+  height: 100vh;
+  display: grid;
+  place-content: center;
+  font: 24px Georgia;
+}
+.loading small {
+  font: 12px sans-serif;
+  margin-top: 12px;
+}
+@media (max-width: 1000px) {
+  .app {
+    grid-template-columns: 220px 1fr;
+  }
+  .route {
+    display: none;
+  }
+  .app > header {
+    grid-column: 1 / 3;
+  }
+  .checker {
+    right: 20px;
+  }
+  .dataset {
+    display: none;
+  }
+}
+
+/* Three-column route workspace. Mathematical expressions use a dedicated math font stack. */
+.tools {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  background: #f3f1e8;
+  border-left: 1px solid #c8c9bc;
+}
+.route-main {
+  overflow: auto;
+  padding: 28px 34px;
+  background: #e9eadf;
+}
+.tabs button {
+  padding-inline: 3px;
+  font-size: 11px;
+}
+.challenge .local-badge {
+  margin-left: 4px;
+  padding: 1px 4px;
+  color: #21613d;
+  background: #d6eadc;
+  border-radius: 2px;
+}
+.relators code,
+.branches code,
+.moves code {
+  font-family:
+    "STIX Two Math", "Cambria Math", "Latin Modern Math", "DejaVu Math TeX Gyre", Georgia, serif;
+  font-variant-numeric: lining-nums;
+}
+.relators code {
+  font-size: 18px;
+}
+.branches {
+  margin-top: 28px;
+}
+.branches button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px 86px minmax(0, 1fr) 48px;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid #cdd0c4;
+  background: #f5f3ea;
+  text-align: left;
+}
+.branches button.active {
+  background: #d8e2d4;
+  box-shadow: inset 3px 0 #2e6040;
+}
+.branches i {
+  color: #a46718;
+  font: bold 11px ui-monospace;
+  font-style: normal;
+}
+.branches code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.branches small {
+  text-align: right;
+}
+.tools .moves {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.tools .moves button {
+  display: grid;
+  grid-template-columns: 25px 38px minmax(0, 1fr);
+  gap: 8px;
+}
+.tools .moves button b {
+  margin: 0;
+}
+.tools .moves code {
+  align-self: center;
+  text-align: left;
+  font-size: 13px;
+}
+.move-tag {
+  align-self: center;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: white;
+  font-size: 10px;
+  text-align: center;
+}
+.move-tag.inversion {
+  background: #8d4a63;
+}
+.move-tag.multiplication {
+  background: #286079;
+}
+.move-tag.conjugation {
+  background: #a26920;
+}
+.route-actions {
+  display: grid;
+  gap: 7px;
+  margin-top: 24px;
+}
+.route-actions > div:not(.section-title) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.route-actions button {
+  padding: 8px 10px;
+  border: 1px solid #a7ac9f;
+  background: #f9f7ef;
+}
+.route-actions .primary {
+  color: white;
+  background: #ad711e;
+  border-color: #8c5912;
+}
+@media (max-width: 1000px) {
+  .tools {
+    display: none;
+  }
+}

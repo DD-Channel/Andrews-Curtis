@@ -38,6 +38,7 @@ line, containing only `challenge_id` and `description` of the initial presentati
 | [AC problems](competition/problems/ac.jsonl) | 10,115 AC problem statements |
 | [Stable AC problems](competition/problems/stable_ac.jsonl) | 10,115 Stable AC problem statements |
 | [Examples](competition/examples/README.md) | 424 unscored training presentations in JSONL, known move sequences, runnable submissions, and receipts |
+| [ACC Route Workbench](ac-visualizer/README.md) | TypeScript workspace for exploring, branching, comparing, replaying, and exporting AC simplification routes |
 | [Discovery verifier](competition/tools/verifier/README.md) | [Discovery Track](competition/rules/discovery.md) replay commands and supporting [data](competition/tools/verifier/data/README.md) |
 
 The 424 training presentations are outside the scored pool. The verifier

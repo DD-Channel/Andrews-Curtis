@@ -1,0 +1,13 @@
+# Local candidate archive; not submitted to SAIR.
+# Challenge: ac-04359; initial relator lengths 5 and 6.
+# Result: verified AC certificate of length 18; not claimed shortest.
+# Reference best length: 17 (recorded 2026-09-15), so this is one move longer.
+# Source: runs/ac-04359-target-complete-20260915/d8.
+# Solver: rust-bfs hybrid target search at commit a1fbd13, beam 4096,
+# macro depth 120, forward max word length 40, complete target ball depth 8.
+# The target ball contained 24,587,144 states with no length-pruned edges.
+# The solver found a length-38 joined path and local shortening reduced it to 18.
+# Official local verifier accepted this certificate with hash
+# sha256:b90a8a7072c647530a5741a91ba24d22c94371a3ecda2ad3c70b2d996a92b9f0.
+
+ac-04359: [0,4,6,6,9,12,3,6,6,9,4,8,10,3,10,4,2,4]

@@ -4,6 +4,8 @@
 !/.gitmodules
 !/LICENSE
 !/README.md
+!/ac-visualizer/
+!/ac-visualizer/**
 !/competition/
 !/solvers/
 !/solutions/
