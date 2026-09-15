@@ -5,17 +5,7 @@ import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from
 import { exportSubmission, parseSubmission } from "../domain/submission";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
-import {
-  addMove,
-  addMoves,
-  createWorkspace,
-  movesTo,
-  pathTo,
-  removeStep,
-  restoreStep,
-  type RouteNode,
-  type Workspace,
-} from "../workspace/model";
+import { ProblemState } from "../workspace/problem-state";
 import { PresentationWorkbench } from "./presentation";
 import { RouteList } from "./routes";
 import { StepChecker } from "./checker";
@@ -32,9 +22,7 @@ export function App() {
     [query, setQuery] = useState(""),
     [kind, setKind] = useState("all"),
     [selected, setSelected] = useState("ac-00001");
-  const [ws, setWs] = useState<Workspace | null>(null),
-    [history, setHistory] = useState<string[]>([]),
-    [future, setFuture] = useState<RouteNode[]>([]),
+  const [problem, setProblem] = useState<ProblemState | null>(null),
     [showChecker, setShowChecker] = useState(false),
     [notice, setNotice] = useState("");
   const [hovered, setHovered] = useState<MoveId | null>(null),
@@ -87,57 +75,47 @@ export function App() {
   });
   const challenge = data?.challenges.find((c) => c.challenge_id === selected),
     rawInitial = challenge && data?.presentations.get(challenge.presentation_id),
-    initial = rawInitial ? asPresentation(rawInitial) : undefined;
+    initial =
+      rawInitial && challenge?.move_spec_version === "ac-r2-v1"
+        ? asPresentation(rawInitial as readonly [readonly number[], readonly number[]])
+        : undefined;
   const solutions = data?.solutions.filter((s) => s.challenge_id === selected) ?? [];
   useEffect(() => {
-    if (challenge && initial) {
-      setWs(createWorkspace(challenge.challenge_id, initial));
-      setHistory([]);
-      setFuture([]);
-    }
+    setProblem(challenge && initial ? ProblemState.create(challenge.challenge_id, initial) : null);
   }, [selected, data]);
   useEffect(() => {
-    if (ws) {
+    if (problem) {
       const timer = setTimeout(
-        () => saveWorkspace(ws).catch(() => setNotice("IndexedDB 自动保存失败")),
+        () => saveWorkspace(problem.workspace).catch(() => setNotice("IndexedDB 自动保存失败")),
         250,
       );
       return () => clearTimeout(timer);
     }
-  }, [ws]);
-  const node = ws?.nodes[ws.selectedId],
-    path = ws ? pathTo(ws) : [],
-    branches = ws ? Object.values(ws.nodes).sort((a, b) => b.depth - a.depth) : [],
+  }, [problem]);
+  const node = problem?.viewedNode,
+    path = problem?.viewedPath ?? [],
+    routeNodes = problem ? [...problem.nodes].reverse() : [],
     candidates = useMemo(() => (node ? deriveMoveCandidates(node.state) : []), [node]);
   function selectNode(id: string) {
-    if (!ws || id === ws.selectedId) return;
+    if (!problem || id === problem.workspace.selectedId) return;
     setHovered(null);
-    setWs({ ...ws, selectedId: id });
+    setProblem(problem.view(id));
   }
   function apply(id: MoveId) {
-    if (!ws || challenge?.move_spec_version !== "ac-r2-v1") return;
-    const next = addMove(ws, id);
-    setHistory((x) => [...x, next.selectedId]);
-    setFuture([]);
-    setWs(next);
+    if (!problem || challenge?.move_spec_version !== "ac-r2-v1") return;
+    if (!problem.isViewingTail) return setNotice("正在查看历史步骤；请先返回路线末尾再执行操作");
+    setProblem(problem.append(id));
     setHovered(null);
   }
   function undo() {
-    if (!ws || !history.length) return;
-    const id = history.at(-1)!;
-    const { workspace, step } = removeStep(ws, id);
-    setFuture((x) => [step, ...x]);
-    setHistory((x) => x.slice(0, -1));
+    if (!problem?.canUndo) return;
     setHovered(null);
-    setWs(workspace);
+    setProblem(problem.undo());
   }
   function redo() {
-    if (!ws || !future.length) return;
-    const step = future[0];
-    setHistory((x) => [...x, step.id]);
-    setFuture((x) => x.slice(1));
+    if (!problem?.canRedo) return;
     setHovered(null);
-    setWs(restoreStep(ws, step));
+    setProblem(problem.redo());
   }
   async function importTxt(file: File) {
     if (!challenge || !initial) return;
@@ -145,40 +123,43 @@ export function App() {
     if (!parsed.ok) return setNotice(`第 ${parsed.lineNumber ?? "?"} 行：${parsed.detail}`);
     const record = parsed.records.find((r) => r.challengeId === challenge.challenge_id);
     if (!record || !Array.isArray(record.moves)) return setNotice("文件中没有当前题目的路径");
-    let next = createWorkspace(
-      challenge.challenge_id,
-      initial,
-      `${challenge.challenge_id} / imported`,
-    );
-    for (const m of record.moves) {
-      if (!Number.isInteger(m) || m < 0 || m > 13)
-        return setNotice(`第 ${record.lineNumber} 行含无效 move`);
+    let next: ProblemState;
+    try {
+      next = ProblemState.fromMoves(
+        challenge.challenge_id,
+        initial,
+        record.moves,
+        `${challenge.challenge_id} / imported`,
+      );
+    } catch (error) {
+      if (error instanceof RangeError) return setNotice("导入路径只能包含 move 0–13");
+      throw error;
     }
-    const built = addMoves(next, record.moves);
-    next = built.workspace;
-    setWs(next);
-    setHistory(built.stepIds);
-    setFuture([]);
-    setNotice(`已导入 ${record.moves.length} 步候选分支`);
+    setProblem(next);
+    setNotice(`已按顺序导入 ${record.moves.length} 步`);
   }
   function useSolution(solution: PreparedSolution) {
     if (!initial || !Array.isArray(solution.moves)) return;
-    const built = addMoves(
-      createWorkspace(selected, initial, `${selected} / ${solution.file}`),
-      solution.moves as number[],
-    );
-    setWs(built.workspace);
-    setHistory(built.stepIds);
-    setFuture([]);
+    try {
+      setProblem(
+        ProblemState.fromMoves(selected, initial, solution.moves, `${selected} / ${solution.file}`),
+      );
+    } catch (error) {
+      if (error instanceof RangeError) return setNotice("本地路线包含 move 0–13 以外的操作");
+      throw error;
+    }
   }
   function validateAndExport() {
-    if (!ws || !node) return;
+    if (!problem || !node) return;
     if (!isTarget(node.state))
       return setNotice(
         `验证失败：E_NOT_TARGET（当前关系子长度 ${node.state[0].length}, ${node.state[1].length}）`,
       );
-    download(`${selected}.txt`, exportSubmission(selected, movesTo(ws), ws.name));
-    setNotice(`验证通过：已导出 ${movesTo(ws).length} 步`);
+    download(
+      `${selected}.txt`,
+      exportSubmission(selected, [...problem.operations], problem.workspace.name),
+    );
+    setNotice(`验证通过：已导出 ${problem.operations.length} 步`);
   }
   if (!data)
     return (
@@ -193,11 +174,11 @@ export function App() {
           <span className="mark">AC</span>
           <h1>Direct Route Workbench</h1>
         </div>
-        {challenge && node && (
+        {challenge && (
           <div className="header-problem">
             <span>{challenge.challenge_id}</span>
-            <b className={isTarget(node.state) ? "done" : ""}>
-              {isTarget(node.state) ? "✓ 已达目标" : "目标 (x, y)"}
+            <b className={node && isTarget(node.state) ? "done" : ""}>
+              {node ? (isTarget(node.state) ? "✓ 已达目标" : "目标 (x, y)") : "静态展示"}
             </b>
           </div>
         )}
@@ -265,9 +246,9 @@ export function App() {
         </div>
       </aside>
       <main className="workbench-main">
-        {challenge && node && ws && (
-          <>
-            {challenge.move_spec_version === "ac-r2-v1" ? (
+        {challenge &&
+          (challenge.move_spec_version === "ac-r2-v1" ? (
+            node && (
               <PresentationWorkbench
                 state={node.state}
                 candidates={candidates}
@@ -276,11 +257,10 @@ export function App() {
                 onPreview={setHovered}
                 onApply={apply}
               />
-            ) : (
-              <div className="stable-note">Stable AC 保持只读，不编辑或验证 257 个 move。</div>
-            )}
-          </>
-        )}
+            )
+          ) : (
+            <div className="stable-note">Stable AC 仅用于静态显示，不进入可编辑操作序列。</div>
+          ))}
       </main>
       <aside className="route-panel">
         <div className="route-panel-head">
@@ -316,14 +296,16 @@ export function App() {
         <section className="route-actions">
           <div className="section-title">路线操作</div>
           <div>
-            <button onClick={undo} disabled={!history.length}>
+            <button onClick={undo} disabled={!problem?.canUndo}>
               撤销
             </button>
-            <button onClick={redo} disabled={!future.length}>
+            <button onClick={redo} disabled={!problem?.canRedo}>
               重做
             </button>
           </div>
-          <button onClick={() => importRef.current?.click()}>导入 TXT</button>
+          <button disabled={!problem} onClick={() => importRef.current?.click()}>
+            导入 TXT
+          </button>
           <input
             hidden
             ref={importRef}
@@ -331,12 +313,20 @@ export function App() {
             accept=".txt,text/plain"
             onChange={(e) => e.target.files?.[0] && importTxt(e.target.files[0])}
           />
-          <button onClick={() => setShowChecker(true)}>步骤检查器</button>
-          <button className="primary" onClick={validateAndExport}>
+          <button disabled={!problem} onClick={() => setShowChecker(true)}>
+            步骤检查器
+          </button>
+          <button disabled={!problem} className="primary" onClick={validateAndExport}>
             检查并导出
           </button>
         </section>
-        {ws && <RouteList nodes={branches} selectedId={ws.selectedId} onSelect={selectNode} />}
+        {problem && (
+          <RouteList
+            nodes={routeNodes}
+            selectedId={problem.workspace.selectedId}
+            onSelect={selectNode}
+          />
+        )}
         <section className="known">
           <div className="section-title">
             已知本地路线 <span>{solutions.length}</span>
@@ -354,10 +344,10 @@ export function App() {
           {notice}
         </div>
       )}
-      {showChecker && ws && (
+      {showChecker && problem && (
         <StepChecker
           path={path}
-          selectedId={ws.selectedId}
+          selectedId={problem.workspace.selectedId}
           onSelect={selectNode}
           onClose={() => setShowChecker(false)}
         />

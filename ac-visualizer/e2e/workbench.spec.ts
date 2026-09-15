@@ -79,7 +79,7 @@ test("multiplication status outlines have room in compact and hover views", asyn
     );
   }
 });
-test("direct moves, branching, checker, export validation, and ring preference", async ({
+test("direct moves, linear history, checker, export validation, and ring preference", async ({
   page,
 }) => {
   await page.goto("/");
@@ -122,6 +122,10 @@ test("direct moves, branching, checker, export validation, and ring preference",
   await conjugation.click();
   await expect(page.locator(".route-list > button").first()).toContainText("6共轭");
   await page.locator(".route-list > button").last().click();
+  await page.getByRole("button", { name: /^move 1,/ }).click();
+  await expect(page.locator(".route-list > button")).toHaveCount(initialNodes + 3);
+  await expect(page.getByText("正在查看历史步骤；请先返回路线末尾再执行操作")).toBeVisible();
+  await page.locator(".route-list > button").first().click();
   await page.getByRole("button", { name: /^move 1,/ }).click();
   await expect(page.locator(".route-list > button")).toHaveCount(initialNodes + 4);
   const ring = page.getByLabel("显示环图");
