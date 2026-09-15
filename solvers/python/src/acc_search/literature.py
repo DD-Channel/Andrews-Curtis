@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from .ak2 import compile_ak2
 from .ms1 import compile_ms1
+from .ms_star import compile_ms_star
 from .search import (
     SearchLimits,
     SearchResult,
@@ -75,6 +76,12 @@ def solve_literature(challenge, proof_reasons, limits=SearchLimits()):
         if category == MS1:
             backend = "ms1-constructive-template"
             result = compile_ms1(challenge)
+            if result.moves is None:
+                backend += "+substitution"
+                result = greedy_substitution(challenge, limits)
+        elif category == MS_W_STAR:
+            backend = "ms-star-closed-form-template"
+            result = compile_ms_star(challenge)
             if result.moves is None:
                 backend += "+substitution"
                 result = greedy_substitution(challenge, limits)

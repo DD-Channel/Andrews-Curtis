@@ -13,7 +13,7 @@ AC-trivial 是不同命题，不在表中相互替代。
 | 总关系长不超过 12 | 6 | 该有限范围全部 AC-trivial | 已知证书目录；未收录输入回退双向 BFS |
 | `AK(2)` | 3 | AC-trivial | 对称归一化与模板证书编译；失败时回退双向 BFS |
 | `MS(1,w)` | 154 | 对所有定义允许的 `w` AC-trivial | 构造性 rewrite 模板；重叠子族按更具体类别调度 |
-| `MS(n,w*)`, `w*=y^-1xyx^-1` | 14 | 对所有 `n>=1` AC-trivial | substitution supermoves |
+| `MS(n,w*)`, `w*=y^-1xyx^-1` | 14 | 对所有 `n>=1` AC-trivial | 闭式 rewrite 模板；`n=10` 超官方 work 限制 |
 | `MS(2,w_k)`, `w_k=y^-k x^-1yxy` | 7 | 对所有整数 `k` AC-trivial | substitution supermoves |
 | Romary--Zupan `P(3,2;4/d)` 显式代表 | 0 | 两个参数分支均 AC-trivial | 尚未实现模板编译器 |
 
@@ -66,9 +66,13 @@ python3 -m acc_search.literature_cli \
    规范展示通过逐步重放；题库中 146 个仅带 `MS(1,w)` 标签的 presentation 全部由
    正式模板求解并通过官方 verifier，路径长度为 142--1,500。另有 8 个同时属于
    `MS(n,w*)` 的重叠项，当前按更具体类别优先，仍走下一阶段的子族调度。
-4. `MS(n,w*)` 与 `MS(2,w_k)`：分别实现参数提取和构造性模板，避免把一般 MS 搜索
-   成功率误当作无穷族算法。
-5. R-link 与 thickenable：只有在能从输入恢复构造数据并生成 move 证书后才启用。
+4. `MS(n,w*)`：参数提取、`2^n-1` 次 rewrite 的闭式 descriptor、正规形收尾和
+   对称搬运均已实现。题库 14 个代表中，`n<=9` 的 12 个通过官方 verifier；两个
+   `n=10` 代表的有效理论路线需要约 5.86M work，超过官方 5M 上限，因此明确回退
+   搜索而不输出无效证书。
+5. `MS(2,w_k)`：尚需实现参数提取和构造性模板，避免把一般 MS 搜索成功率误当作
+   无穷族算法。
+6. R-link 与 thickenable：只有在能从输入恢复构造数据并生成 move 证书后才启用。
 
 当前后端是“按已证明类别选择的有界证书搜索”，尚不是对应论文证明的完整构造化。
 因此报告中的 `not_found` 应继续交给更高预算或下一阶段模板求解器，而不是改写分类。

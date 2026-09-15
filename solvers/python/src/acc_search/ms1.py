@@ -5,11 +5,15 @@ import itertools
 
 from verifier import core
 
-from .ms import canonical_state, canonical_word
-from .search import SearchLimits, SearchResult
+from .ms import canonical_state, canonical_word, cyclic_reduce
+from .search import SearchResult
 from .substitution import _substitution
-from .substitution import greedy_substitution
-from .symmetry import replay, transport_certificate
+from .symmetry import (
+    _target_suffix,
+    orientation_path,
+    replay,
+    transport_certificate,
+)
 
 
 RULES = {
@@ -135,14 +139,25 @@ def recognize_words(challenge):
     return tuple(sorted(found, key=lambda word: (len(word), word)))
 
 
-def _all_substitutions(state):
-    """Include length-increasing substitutions omitted by coverage search."""
-    descriptors = itertools.product(
-        (False, True), (False, True),
-        range(len(state[0])), range(len(state[1])), (0, 1))
-    for descriptor in descriptors:
-        next_state, moves = _substitution(state, *descriptor)
-        yield next_state, moves
+def _all_substitution_candidates(state):
+    """Compute unrestricted products cheaply, before certificate expansion."""
+    seen = set()
+    for invert0, invert1 in itertools.product((False, True), repeat=2):
+        word0 = core.invert(state[0]) if invert0 else state[0]
+        word1 = core.invert(state[1]) if invert1 else state[1]
+        for rotation0 in range(len(word0)):
+            rotated0 = word0[rotation0:] + word0[:rotation0]
+            for rotation1 in range(len(word1)):
+                rotated1 = word1[rotation1:] + word1[:rotation1]
+                product = cyclic_reduce(core.free_reduce(rotated0 + rotated1))
+                for replace in (0, 1):
+                    next_state = ((product, state[1]) if replace == 0
+                                  else (state[0], product))
+                    if next_state == state or next_state in seen:
+                        continue
+                    seen.add(next_state)
+                    yield next_state, (invert0, invert1,
+                                       rotation0, rotation1, replace)
 
 
 def compile_rewrite_plan(word):
@@ -163,9 +178,11 @@ def compile_rewrite_plan(word):
         target_key = canonical_state(_presentation(current_word))
         following = {}
         for state, path in frontier.items():
-            for next_state, edge in _all_substitutions(state):
+            for next_state, descriptor in _all_substitution_candidates(state):
                 if canonical_state(next_state) != target_key:
                     continue
+                certified_state, edge = _substitution(state, *descriptor)
+                assert certified_state == next_state
                 candidate = path + edge
                 previous = following.get(next_state)
                 if previous is None or len(candidate) < len(previous):
@@ -199,29 +216,62 @@ def compile_ms1(challenge, word=None):
     return result
 
 
+def _normal_form_finish(compiled):
+    """Trivialize the canonical ``x^a y^b x^-a`` endpoint explicitly."""
+    parameters = normal_form_parameters(compiled.plan.final)
+    assert parameters is not None
+    _, b = parameters
+    target_state = tuple(cyclic_reduce(relator)
+                         for relator in _presentation(compiled.plan.final))
+    alignment = orientation_path(compiled.final_state, target_state)
+    assert alignment is not None
+    state = replay(compiled.final_state, alignment)
+    moves = list(alignment)
+
+    # Cyclic reduction has already conjugated
+    # x^(a+1) y^-b x^-a to x y^-b.
+    exponent = -b
+    desired = ((-2,), (1,) + ((2,) * exponent if exponent >= 0
+                              else (-2,) * (-exponent)))
+
+    # Two closed-form normal-closure substitutions replace the BS relator by
+    # y^-1.  Their rotations depend only on the sign of the y exponent.
+    first_descriptor = (False, False, 0,
+                        1 if len(state[1]) > 1 else 0, 0)
+    middle, first_edge = _substitution(state, *first_descriptor)
+    second_descriptor = (False, True, 0, 1 if exponent > 0 else 0, 0)
+    endpoint, second_edge = _substitution(middle, *second_descriptor)
+    if canonical_state(endpoint) != canonical_state(desired):
+        raise AssertionError("closed-form MS(1,w) finish did not match")
+    endpoint_alignment = orientation_path(endpoint, desired)
+    assert endpoint_alignment is not None
+    moves.extend(first_edge + second_edge + endpoint_alignment)
+    state = desired
+
+    # With r0=y^-1, repeatedly multiply r1 by r0 or r0^-1.
+    elimination_move = 4 if exponent >= 0 else 5
+    elimination = (elimination_move,) * abs(exponent)
+    moves.extend(elimination)
+    state = replay(state, elimination)
+    assert state == ((-2,), (1,))
+    moves.append(0)
+    state = core.apply_move(state, 0)
+    suffix = _target_suffix(state)
+    assert suffix is not None
+    moves.extend(suffix)
+    assert replay(state, suffix) == ((1,), (2,))
+    return tuple(moves)
+
+
 def _compile_ms1_word(challenge, word):
     compiled = compile_rewrite_plan(word)
-    tail_challenge = {
-        "move_spec_version": core.MOVE_SPEC_VERSION,
-        "initial_relators": compiled.final_state,
-        "target_relators": [[1], [2]],
-    }
-    tail = greedy_substitution(
-        tail_challenge,
-        SearchLimits(max_expanded=10_000, max_depth=100,
-                     max_total_length=256))
-    if tail.moves is None:
-        return SearchResult(None, "ms1_normal_form_finish_failed",
-                            tail.expanded, tail.generated, tail.visited,
-                            tail.elapsed)
-    reference_moves = compiled.moves + tail.moves
+    finish = _normal_form_finish(compiled)
+    reference_moves = compiled.moves + finish
     assert replay(compiled.initial_state, reference_moves) == ((1,), (2,))
     initial = tuple(tuple(relator) for relator in challenge["initial_relators"])
     moves = transport_certificate(
         initial, compiled.initial_state, reference_moves)
     if moves is None:
         return SearchResult(None, "ms1_symmetry_not_matched",
-                            tail.expanded, tail.generated, tail.visited,
-                            tail.elapsed)
-    return SearchResult(moves, "solved", tail.expanded, tail.generated,
-                        tail.visited, tail.elapsed)
+                            0, 0, 0, 0.0)
+    return SearchResult(moves, "solved", 0, 0, 1, 0.0)

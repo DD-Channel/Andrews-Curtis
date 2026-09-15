@@ -1,6 +1,22 @@
 import csv
+import itertools
 
 from acc_search import ms
+
+
+def test_linear_canonical_word_matches_rotation_definition():
+    for size in range(1, 7):
+        for word in itertools.product((-2, -1, 1, 2), repeat=size):
+            reduced = ms.cyclic_reduce(word)
+            if not reduced:
+                assert ms.canonical_word(word) == ()
+                continue
+            inverse = tuple(-letter for letter in reversed(reduced))
+            rotations = [reduced[i:] + reduced[:i]
+                         for i in range(len(reduced))]
+            rotations += [inverse[i:] + inverse[:i]
+                          for i in range(len(inverse))]
+            assert ms.canonical_word(word) == min(rotations)
 
 
 def test_identify_reconstructed_ms_under_published_symmetries(tmp_path):

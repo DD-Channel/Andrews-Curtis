@@ -25,8 +25,30 @@ def cyclic_reduce(word):
     return word[start:end]
 
 
-def _rotations(word):
-    return (word[i:] + word[:i] for i in range(len(word)))
+def _minimal_rotation(word):
+    """Lexicographically least cyclic rotation using Booth's algorithm."""
+    size = len(word)
+    if size < 2:
+        return word
+    doubled = word + word
+    left, right, offset = 0, 1, 0
+    while left < size and right < size and offset < size:
+        first = doubled[left + offset]
+        second = doubled[right + offset]
+        if first == second:
+            offset += 1
+            continue
+        if first > second:
+            left = left + offset + 1
+            if left == right:
+                left += 1
+        else:
+            right = right + offset + 1
+            if left == right:
+                right += 1
+        offset = 0
+    start = min(left, right)
+    return doubled[start:start + size]
 
 
 def canonical_word(word):
@@ -35,7 +57,7 @@ def canonical_word(word):
     if not word:
         return ()
     inverse = core.invert(word)
-    return min((*_rotations(word), *_rotations(inverse)))
+    return min(_minimal_rotation(word), _minimal_rotation(inverse))
 
 
 def canonical_state(state):
