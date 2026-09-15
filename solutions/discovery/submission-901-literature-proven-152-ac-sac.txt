@@ -1,4 +1,5 @@
 # Literature-derived AC and Stable AC certificates.
+# SAIR submission: 901 | status=complete | server_verified=304/304
 # Scope: 146 pure MS(1,w) presentations plus all 6 presentations
 # with total relator length <= 12; overlapping labels are counted once.
 # Every AC path and every SAC path was replayed by the official verifier.
