@@ -85,7 +85,8 @@ def main(argv=None):
     solutions = []
     report = []
     for position, (cid, reasons) in enumerate(selected, 1):
-        attempt = solve_literature(challenge_index[cid], reasons, limits)
+        challenge = challenge_index[cid]
+        attempt = solve_literature(challenge, reasons, limits)
         result = attempt.search
         verified = False
         if result.moves is not None:

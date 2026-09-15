@@ -7,11 +7,14 @@ claims separate is the central contract of this module.
 
 from dataclasses import dataclass
 
+from .ak2 import compile_ak2
+from .ms1 import compile_ms1
 from .search import (
     SearchLimits,
     SearchResult,
     bidirectional_layered_breadth_first,
 )
+from .short import lookup_short_certificate
 from .substitution import greedy_substitution
 
 
@@ -57,10 +60,31 @@ def solve_literature(challenge, proof_reasons, limits=SearchLimits()):
     """
     reasons = tuple(proof_reasons)
     category = primary_category(reasons)
-    if category in (MS1, MS_W_STAR, MS2_WK):
-        backend = "substitution"
-        result = greedy_substitution(challenge, limits)
+    short_result = (lookup_short_certificate(challenge)
+                    if LENGTH_AT_MOST_12 in reasons else None)
+    if short_result is not None and short_result.moves is not None:
+        backend = "short-certificate-catalogue"
+        result = short_result
+    elif category == AK2:
+        backend = "ak2-symmetry-template"
+        result = compile_ak2(challenge)
+        if result.moves is None:
+            backend += "+bidirectional-bfs"
+            result = bidirectional_layered_breadth_first(challenge, limits)
+    elif category in (MS1, MS_W_STAR, MS2_WK):
+        if category == MS1:
+            backend = "ms1-constructive-template"
+            result = compile_ms1(challenge)
+            if result.moves is None:
+                backend += "+substitution"
+                result = greedy_substitution(challenge, limits)
+        else:
+            backend = "substitution"
+            result = greedy_substitution(challenge, limits)
     else:
-        backend = "bidirectional-bfs"
-        result = bidirectional_layered_breadth_first(challenge, limits)
+        backend = "short-certificate-catalogue"
+        result = lookup_short_certificate(challenge)
+        if result.moves is None:
+            backend += "+bidirectional-bfs"
+            result = bidirectional_layered_breadth_first(challenge, limits)
     return LiteratureAttempt(reasons, category, backend, result)
