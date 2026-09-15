@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 pub mod hybrid;
 pub mod shorten;
 pub mod state;
+pub mod target_table;
 pub use state::{INVERSE_MOVE, State, apply_move, canonical_state, inverse_path, replay};
 const NONE: u32 = u32::MAX;
 

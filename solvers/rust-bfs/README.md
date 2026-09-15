@@ -71,6 +71,24 @@ independent-suffix and exact target-ball closure. With `coverage-100`, an
 explicit depth overrides every stage. `find-any` is not supported by
 `exact-bfs`. See [the full requirements](docs/FIND_ANY_MODE.md).
 
+Target balls use a shortest-path DAG in the configured maximum-word-length
+graph, with 2-bit packed, interned words, one parent edge per state, and a
+14-bit mask of every optimal next move. Persist and reuse them across runs with
+`--target-ball-cache DIR`; files are named by their effective depth and maximum
+word length. They are configuration- and structure-checked when loaded. A
+table can also be built or inspected independently:
+
+```sh
+solvers/rust-bfs/target/release/target-table build \
+  --depth 6 --max-word-length 24 \
+  --output runs/target-tables/target-d6-w24.bin.zst
+solvers/rust-bfs/target/release/target-table inspect \
+  --input runs/target-tables/target-d6-w24.bin.zst
+```
+
+See [the compression design](docs/TARGET_BALL_COMPRESSION.md) for evidence
+levels and the deliberately deferred symmetry/transporter layers.
+
 `--jobs N` searches independent challenges concurrently (default `1`). Target
 balls are built once per distinct stage configuration and shared read-only by
 all workers. Certificates, JSONL rows, and diagnostics are buffered per

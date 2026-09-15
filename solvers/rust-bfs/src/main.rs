@@ -12,6 +12,7 @@ use acc_bfs::hybrid::{
     hybrid_beam_with_target,
 };
 use acc_bfs::shorten::shorten_path;
+use acc_bfs::target_table::TargetTable;
 use acc_bfs::{Limits, State, StopReason, bidirectional_bfs, replay};
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,7 @@ struct Args {
     restarts: Option<u16>,
     seed: u64,
     target_ball_depth: Option<u8>,
+    target_ball_cache: Option<PathBuf>,
     shorten_window: usize,
     checkpoint_dir: Option<PathBuf>,
     resume: bool,
@@ -85,6 +87,7 @@ fn parse_args() -> Args {
         restarts: None,
         seed: 0,
         target_ball_depth: None,
+        target_ball_cache: None,
         shorten_window: 12,
         checkpoint_dir: None,
         resume: false,
@@ -125,6 +128,9 @@ fn parse_args() -> Args {
             "--target-ball-depth" => {
                 a.target_ball_depth =
                     Some(value(&raw, &mut i, "--target-ball-depth").parse().unwrap())
+            }
+            "--target-ball-cache" => {
+                a.target_ball_cache = Some(value(&raw, &mut i, "--target-ball-cache").into())
             }
             "--shorten-window" => {
                 a.shorten_window = value(&raw, &mut i, "--shorten-window").parse().unwrap()
@@ -245,7 +251,7 @@ struct ChallengeResult {
     diagnostics: Vec<String>,
 }
 
-type TargetBall = HashMap<State, Vec<u8>>;
+type TargetBall = TargetTable;
 
 fn solve_challenge(
     challenge: &Challenge,
@@ -448,9 +454,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for stage in &stages {
             if let Some(depth) = stage.target_depth {
                 let key = (depth, stage.max_word);
-                target_balls
-                    .entry(key)
-                    .or_insert_with(|| Arc::new(build_target_ball(key.0, key.1)));
+                if target_balls.contains_key(&key) {
+                    continue;
+                }
+                let cache = a.target_ball_cache.as_ref().map(|directory| {
+                    directory.join(format!("target-d{}-w{}.bin.zst", key.0, key.1))
+                });
+                let table = if let Some(path) = cache.as_ref().filter(|path| path.exists()) {
+                    let table = TargetTable::load(path)?;
+                    if table.depth() != key.0 || table.max_word_length() != key.1 {
+                        return Err(format!(
+                            "target table configuration mismatch: {}",
+                            path.display()
+                        )
+                        .into());
+                    }
+                    eprintln!("loaded target table {}", path.display());
+                    table
+                } else {
+                    let table = build_target_ball(key.0, key.1);
+                    if let Some(path) = &cache {
+                        table.save(path)?;
+                        eprintln!("saved target table {}", path.display());
+                    }
+                    table
+                };
+                target_balls.insert(key, Arc::new(table));
             }
         }
     }

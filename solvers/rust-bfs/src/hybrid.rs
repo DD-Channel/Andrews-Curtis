@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{
-    INVERSE_MOVE, State, apply_move, canonical_state, inverse_path, invert, reduce_parts, replay,
+    State, apply_move, canonical_state, inverse_path, invert, reduce_parts, replay,
 };
+use crate::target_table::TargetTable;
 
 const CHECKPOINT_VERSION: u32 = 2;
 const PER_PARENT: usize = 32;
@@ -143,7 +144,7 @@ pub fn normalize(mut state: State) -> (State, Vec<u8>) {
 pub fn independent_suffix(state: &State) -> Option<Vec<u8>> {
     let mut suffix = Vec::new();
     let mut cores = [0i8; 2];
-    for relator in 0..2 {
+    for (relator, core) in cores.iter_mut().enumerate() {
         let word = if relator == 0 { state.r0() } else { state.r1() };
         if word.iter().any(|letter| !matches!(letter, -2 | -1 | 1 | 2))
             || word.windows(2).any(|pair| pair[0] == -pair[1])
@@ -159,7 +160,7 @@ pub fn independent_suffix(state: &State) -> Option<Vec<u8>> {
         if right - left != 1 {
             return None;
         }
-        cores[relator] = word[left];
+        *core = word[left];
     }
     match cores {
         [1, 2] => {}
@@ -293,27 +294,8 @@ pub fn substitution_successors(state: &State) -> Vec<(State, Vec<u8>)> {
         .collect()
 }
 
-pub fn build_target_ball(depth: u8, max_word: usize) -> HashMap<State, Vec<u8>> {
-    let target = State::new(&[1], &[2]);
-    let mut paths = HashMap::from([(target.clone(), Vec::new())]);
-    let mut queue = VecDeque::from([(target, 0u8)]);
-    while let Some((state, d)) = queue.pop_front() {
-        if d == depth {
-            continue;
-        }
-        let root_path = paths[&state].clone();
-        for m in 0..14u8 {
-            let next = apply_move(&state, m);
-            if next == state || next.max_word_len() > max_word || paths.contains_key(&next) {
-                continue;
-            }
-            let mut p = vec![INVERSE_MOVE[m as usize]];
-            p.extend(root_path.iter().copied());
-            paths.insert(next.clone(), p);
-            queue.push_back((next, d + 1));
-        }
-    }
-    paths
+pub fn build_target_ball(depth: u8, max_word: usize) -> TargetTable {
+    TargetTable::build(depth, max_word)
 }
 
 fn splitmix(mut x: u64) -> u64 {
@@ -449,7 +431,7 @@ pub fn hybrid_beam(initial: State, options: &HybridOptions) -> Result<HybridResu
 pub fn hybrid_beam_with_target(
     initial: State,
     options: &HybridOptions,
-    ball: Option<&HashMap<State, Vec<u8>>>,
+    ball: Option<&TargetTable>,
 ) -> Result<HybridResult, String> {
     let started = Instant::now();
     let cfg = &options.config;
@@ -501,9 +483,9 @@ pub fn hybrid_beam_with_target(
                 }
                 closures.push((path, 0u8, "independent_suffix", Some(suffix_len)));
             }
-            if let Some(suffix) = ball.and_then(|b| b.get(&node.state)) {
+            if let Some(suffix) = ball.and_then(|b| b.suffix(&node.state)) {
                 let mut path = node.path.clone();
-                path.extend(suffix);
+                path.extend(&suffix);
                 if replay(initial.clone(), &path) != State::new(&[1], &[2]) {
                     return Err("internal replay failed".into());
                 }
