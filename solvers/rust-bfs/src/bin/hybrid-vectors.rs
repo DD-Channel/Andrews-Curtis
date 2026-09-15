@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, BufWriter, Write};
 
-use acc_bfs::hybrid::substitution_successors;
-use acc_bfs::{State, canonical_state};
+use acc_bfs::hybrid::{independent_suffix, substitution_successors};
+use acc_bfs::{State, canonical_state, replay};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -13,6 +13,8 @@ struct Input {
 struct Output {
     canonical: [Vec<i8>; 2],
     successors: Vec<([Vec<i8>; 2], Vec<u8>)>,
+    independent_suffix: Option<Vec<u8>>,
+    independent_terminal: Option<[Vec<i8>; 2]>,
 }
 
 fn pair(state: &State) -> [Vec<i8>; 2] {
@@ -29,11 +31,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .into_iter()
             .map(|(s, p)| (pair(&s), p))
             .collect();
+        let independent_suffix = independent_suffix(&state);
+        let independent_terminal = independent_suffix
+            .as_ref()
+            .map(|suffix| pair(&replay(state.clone(), suffix)));
         serde_json::to_writer(
             &mut stdout,
             &Output {
                 canonical,
                 successors,
+                independent_suffix,
+                independent_terminal,
             },
         )?;
         writeln!(stdout)?;

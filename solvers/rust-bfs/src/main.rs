@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use acc_bfs::hybrid::{HybridConfig, HybridOptions, build_target_ball, hybrid_beam_with_target};
+use acc_bfs::hybrid::{
+    HybridConfig, HybridOptions, SearchMode, TargetBallPolicy, build_target_ball,
+    hybrid_beam_with_target,
+};
 use acc_bfs::shorten::shorten_path;
 use acc_bfs::{Limits, State, StopReason, bidirectional_bfs, replay};
 use serde::{Deserialize, Serialize};
@@ -30,7 +33,7 @@ struct Stage {
     depth: u16,
     max_word: usize,
     restarts: u16,
-    target_depth: u8,
+    target_depth: Option<u8>,
 }
 struct Args {
     manifest: String,
@@ -38,6 +41,7 @@ struct Args {
     output: String,
     jsonl: Option<String>,
     algorithm: String,
+    mode: String,
     preset: Option<String>,
     max_depth: u16,
     max_expanded: u64,
@@ -69,6 +73,7 @@ fn parse_args() -> Args {
         output: String::new(),
         jsonl: None,
         algorithm: "exact-bfs".into(),
+        mode: "target".into(),
         preset: None,
         max_depth: 12,
         max_expanded: 10_000_000,
@@ -94,6 +99,7 @@ fn parse_args() -> Args {
             "--output" => a.output = value(&raw, &mut i, "--output"),
             "--jsonl" => a.jsonl = Some(value(&raw, &mut i, "--jsonl")),
             "--algorithm" => a.algorithm = value(&raw, &mut i, "--algorithm"),
+            "--mode" => a.mode = value(&raw, &mut i, "--mode"),
             "--preset" => a.preset = Some(value(&raw, &mut i, "--preset")),
             "--max-depth" => a.max_depth = value(&raw, &mut i, "--max-depth").parse().unwrap(),
             "--max-expanded" => {
@@ -139,6 +145,12 @@ fn parse_args() -> Args {
     if !["exact-bfs", "hybrid-beam"].contains(&a.algorithm.as_str()) {
         panic!("--algorithm must be exact-bfs or hybrid-beam");
     }
+    if !["target", "find-any"].contains(&a.mode.as_str()) {
+        panic!("--mode must be target or find-any");
+    }
+    if a.algorithm == "exact-bfs" && a.mode == "find-any" {
+        panic!("--mode find-any requires --algorithm hybrid-beam");
+    }
     if a.preset.as_deref().is_some_and(|p| p != "coverage-100") {
         panic!("unknown preset");
     }
@@ -151,6 +163,7 @@ fn parse_args() -> Args {
     a
 }
 fn stages(a: &Args) -> Vec<Stage> {
+    let find_any = a.mode == "find-any";
     if a.preset.as_deref() == Some("coverage-100") {
         vec![
             Stage {
@@ -159,7 +172,11 @@ fn stages(a: &Args) -> Vec<Stage> {
                 depth: 64,
                 max_word: 24,
                 restarts: 1,
-                target_depth: 6,
+                target_depth: if find_any {
+                    a.target_ball_depth
+                } else {
+                    Some(a.target_ball_depth.unwrap_or(6))
+                },
             },
             Stage {
                 name: "standard",
@@ -167,7 +184,11 @@ fn stages(a: &Args) -> Vec<Stage> {
                 depth: 150,
                 max_word: 32,
                 restarts: 8,
-                target_depth: 6,
+                target_depth: if find_any {
+                    a.target_ball_depth
+                } else {
+                    Some(a.target_ball_depth.unwrap_or(6))
+                },
             },
             Stage {
                 name: "deep",
@@ -175,7 +196,11 @@ fn stages(a: &Args) -> Vec<Stage> {
                 depth: 200,
                 max_word: 48,
                 restarts: 8,
-                target_depth: 7,
+                target_depth: if find_any {
+                    a.target_ball_depth
+                } else {
+                    Some(a.target_ball_depth.unwrap_or(7))
+                },
             },
         ]
     } else {
@@ -185,7 +210,11 @@ fn stages(a: &Args) -> Vec<Stage> {
             depth: a.macro_depth.unwrap_or(64),
             max_word: a.max_word_length.unwrap_or(24),
             restarts: a.restarts.unwrap_or(1),
-            target_depth: a.target_ball_depth.unwrap_or(6),
+            target_depth: if find_any {
+                a.target_ball_depth
+            } else {
+                Some(a.target_ball_depth.unwrap_or(6))
+            },
         }]
     }
 }
@@ -201,6 +230,11 @@ struct LogRow {
     peak_total_length: usize,
     path_length: Option<usize>,
     termination: String,
+    mode: String,
+    closure: Option<String>,
+    oracle_suffix_length: Option<usize>,
+    last_interaction_move_index: Option<usize>,
+    independent_tail_length: Option<usize>,
     elapsed_seconds: f64,
 }
 
@@ -255,9 +289,15 @@ fn solve_challenge(
         }
     } else {
         'campaign: for stage in stages {
-            let ball = target_balls
-                .get(&(stage.target_depth, stage.max_word))
-                .ok_or_else(|| "missing prebuilt target ball".to_string())?;
+            let ball = match stage.target_depth {
+                Some(depth) => Some(
+                    target_balls
+                        .get(&(depth, stage.max_word))
+                        .ok_or_else(|| "missing prebuilt target ball".to_string())?
+                        .as_ref(),
+                ),
+                None => None,
+            };
             for restart in 0..stage.restarts {
                 let seed = a.seed.wrapping_add(restart as u64);
                 let cfg = HybridConfig {
@@ -265,7 +305,14 @@ fn solve_challenge(
                     macro_depth: stage.depth,
                     max_word_length: stage.max_word,
                     seed,
-                    target_ball_depth: stage.target_depth,
+                    mode: if a.mode == "find-any" {
+                        SearchMode::FindAny
+                    } else {
+                        SearchMode::Target
+                    },
+                    target_ball: stage
+                        .target_depth
+                        .map_or(TargetBallPolicy::Disabled, TargetBallPolicy::Enabled),
                     max_expanded: a.max_expanded,
                     time_limit_millis: a.time_limit.map(|s| (s * 1000.0) as u64),
                 };
@@ -296,6 +343,11 @@ fn solve_challenge(
                     peak_total_length: result.peak_total_length,
                     path_length: result.path.as_ref().map(Vec::len),
                     termination: result.reason.clone(),
+                    mode: a.mode.clone(),
+                    closure: result.closure.clone(),
+                    oracle_suffix_length: result.oracle_suffix_length,
+                    last_interaction_move_index: None,
+                    independent_tail_length: None,
                     elapsed_seconds: result.elapsed.as_secs_f64(),
                 });
                 diagnostics.push(format!(
@@ -311,12 +363,16 @@ fn solve_challenge(
                     result.elapsed.as_secs_f64()
                 ));
                 if let Some(path) = result.path {
-                    solved = Some(shorten_path(
-                        &initial,
-                        &path,
-                        a.shorten_window,
-                        a.max_total_length,
-                    ));
+                    let shortened =
+                        shorten_path(&initial, &path, a.shorten_window, a.max_total_length);
+                    let last = shortened.iter().rposition(|m| (2..=5).contains(m));
+                    if let Some(log) = logs.last_mut() {
+                        log.last_interaction_move_index = last;
+                        log.independent_tail_length =
+                            Some(last.map_or(shortened.len(), |index| shortened.len() - index - 1));
+                        log.path_length = Some(shortened.len());
+                    }
+                    solved = Some(shortened);
                     break 'campaign;
                 }
             }
@@ -390,10 +446,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut target_balls = HashMap::new();
     if a.algorithm == "hybrid-beam" {
         for stage in &stages {
-            let key = (stage.target_depth, stage.max_word);
-            target_balls
-                .entry(key)
-                .or_insert_with(|| Arc::new(build_target_ball(key.0, key.1)));
+            if let Some(depth) = stage.target_depth {
+                let key = (depth, stage.max_word);
+                target_balls
+                    .entry(key)
+                    .or_insert_with(|| Arc::new(build_target_ball(key.0, key.1)));
+            }
         }
     }
     let mut output = BufWriter::new(File::create(&a.output)?);

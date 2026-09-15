@@ -10,8 +10,21 @@ use crate::state::{
     INVERSE_MOVE, State, apply_move, canonical_state, inverse_path, invert, reduce_parts, replay,
 };
 
-const CHECKPOINT_VERSION: u32 = 1;
+const CHECKPOINT_VERSION: u32 = 2;
 const PER_PARENT: usize = 32;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SearchMode {
+    Target,
+    FindAny,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TargetBallPolicy {
+    Disabled,
+    Enabled(u8),
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct HybridConfig {
@@ -19,7 +32,8 @@ pub struct HybridConfig {
     pub macro_depth: u16,
     pub max_word_length: usize,
     pub seed: u64,
-    pub target_ball_depth: u8,
+    pub mode: SearchMode,
+    pub target_ball: TargetBallPolicy,
     pub max_expanded: u64,
     pub time_limit_millis: Option<u64>,
 }
@@ -42,6 +56,8 @@ pub struct HybridResult {
     pub visited: usize,
     pub macro_depth: u16,
     pub peak_total_length: usize,
+    pub closure: Option<String>,
+    pub oracle_suffix_length: Option<usize>,
     #[serde(skip)]
     pub elapsed: Duration,
 }
@@ -120,6 +136,44 @@ pub fn normalize(mut state: State) -> (State, Vec<u8>) {
         path.extend(edge);
     }
     (state, path)
+}
+
+/// Construct the shortest suffix using only independent inversion and
+/// conjugation moves. The ordered cores must be exactly x^(+/-1), y^(+/-1).
+pub fn independent_suffix(state: &State) -> Option<Vec<u8>> {
+    let mut suffix = Vec::new();
+    let mut cores = [0i8; 2];
+    for relator in 0..2 {
+        let word = if relator == 0 { state.r0() } else { state.r1() };
+        if word.iter().any(|letter| !matches!(letter, -2 | -1 | 1 | 2))
+            || word.windows(2).any(|pair| pair[0] == -pair[1])
+        {
+            return None;
+        }
+        let (mut left, mut right) = (0usize, word.len());
+        while right - left >= 2 && word[left] == -word[right - 1] {
+            suffix.push(conjugation_move(relator, -word[left]));
+            left += 1;
+            right -= 1;
+        }
+        if right - left != 1 {
+            return None;
+        }
+        cores[relator] = word[left];
+    }
+    match cores {
+        [1, 2] => {}
+        [-1, 2] => suffix.push(0),
+        [1, -2] => suffix.push(1),
+        [-1, -2] => suffix.extend([0, 1]),
+        _ => return None,
+    }
+    assert_eq!(
+        replay(state.clone(), &suffix),
+        State::new(&[1], &[2]),
+        "independent suffix replay failed"
+    );
+    Some(suffix)
 }
 
 fn variant(mut state: State, relator: usize, inv: bool, rotation: usize) -> (State, Vec<u8>) {
@@ -365,7 +419,8 @@ fn save_checkpoint(path: &Path, cp: &Checkpoint) -> Result<(), String> {
 fn load_checkpoint(path: &Path, options: &HybridOptions) -> Result<Checkpoint, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let decoder = zstd::Decoder::new(BufReader::new(file)).map_err(|e| e.to_string())?;
-    let cp: Checkpoint = bincode::deserialize_from(decoder).map_err(|e| e.to_string())?;
+    let cp: Checkpoint = bincode::deserialize_from(decoder)
+        .map_err(|e| format!("checkpoint version mismatch or invalid checkpoint: {e}"))?;
     if cp.version != CHECKPOINT_VERSION {
         return Err("checkpoint version mismatch".into());
     }
@@ -382,20 +437,28 @@ fn load_checkpoint(path: &Path, options: &HybridOptions) -> Result<Checkpoint, S
 }
 
 pub fn hybrid_beam(initial: State, options: &HybridOptions) -> Result<HybridResult, String> {
-    let ball = build_target_ball(
-        options.config.target_ball_depth,
-        options.config.max_word_length,
-    );
-    hybrid_beam_with_target(initial, options, &ball)
+    let ball = match options.config.target_ball {
+        TargetBallPolicy::Disabled => None,
+        TargetBallPolicy::Enabled(depth) => {
+            Some(build_target_ball(depth, options.config.max_word_length))
+        }
+    };
+    hybrid_beam_with_target(initial, options, ball.as_ref())
 }
 
 pub fn hybrid_beam_with_target(
     initial: State,
     options: &HybridOptions,
-    ball: &HashMap<State, Vec<u8>>,
+    ball: Option<&HashMap<State, Vec<u8>>>,
 ) -> Result<HybridResult, String> {
     let started = Instant::now();
     let cfg = &options.config;
+    if !matches!(
+        (cfg.target_ball, ball),
+        (TargetBallPolicy::Disabled, None) | (TargetBallPolicy::Enabled(_), Some(_))
+    ) {
+        return Err("target ball does not match configured policy".into());
+    }
     let (normalized, prefix) = normalize(initial.clone());
     let mut cp = if options.resume {
         load_checkpoint(
@@ -425,24 +488,43 @@ pub fn hybrid_beam_with_target(
         }
     };
     while cp.depth <= cfg.macro_depth {
+        let mut closures = Vec::new();
         for node in &cp.beam {
-            if let Some(suffix) = ball.get(&node.state) {
+            if cfg.mode == SearchMode::FindAny
+                && let Some(suffix) = independent_suffix(&node.state)
+            {
+                let mut path = node.path.clone();
+                let suffix_len = suffix.len();
+                path.extend(suffix);
+                if replay(initial.clone(), &path) != State::new(&[1], &[2]) {
+                    return Err("internal replay failed".into());
+                }
+                closures.push((path, 0u8, "independent_suffix", Some(suffix_len)));
+            }
+            if let Some(suffix) = ball.and_then(|b| b.get(&node.state)) {
                 let mut path = node.path.clone();
                 path.extend(suffix);
                 if replay(initial.clone(), &path) != State::new(&[1], &[2]) {
                     return Err("internal replay failed".into());
                 }
-                return Ok(HybridResult {
-                    path: Some(path),
-                    reason: "solved".into(),
-                    expanded: cp.expanded,
-                    generated: cp.generated,
-                    visited: cp.visited.len(),
-                    macro_depth: cp.depth,
-                    peak_total_length: cp.peak_total_length,
-                    elapsed: started.elapsed(),
-                });
+                closures.push((path, 1u8, "target_ball", None));
             }
+        }
+        if !closures.is_empty() {
+            closures.sort_by(|a, b| (a.0.len(), a.1, &a.0).cmp(&(b.0.len(), b.1, &b.0)));
+            let (path, _, closure, oracle_suffix_length) = closures.remove(0);
+            return Ok(HybridResult {
+                path: Some(path),
+                reason: format!("solved_{closure}"),
+                expanded: cp.expanded,
+                generated: cp.generated,
+                visited: cp.visited.len(),
+                macro_depth: cp.depth,
+                peak_total_length: cp.peak_total_length,
+                closure: Some(closure.into()),
+                oracle_suffix_length,
+                elapsed: started.elapsed(),
+            });
         }
         if cp.depth == cfg.macro_depth {
             break;
@@ -520,6 +602,8 @@ fn finish(cp: Checkpoint, reason: &str, started: Instant) -> HybridResult {
         visited: cp.visited.len(),
         macro_depth: cp.depth,
         peak_total_length: cp.peak_total_length,
+        closure: None,
+        oracle_suffix_length: None,
         elapsed: started.elapsed(),
     }
 }
@@ -527,6 +611,134 @@ fn finish(cp: Checkpoint, reason: &str, started: Instant) -> HybridResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{HashMap, VecDeque};
+
+    #[test]
+    fn independent_oracle_accepts_signed_and_nested_cores() {
+        let cases = [
+            (State::new(&[1], &[2]), vec![]),
+            (State::new(&[-1], &[2]), vec![0]),
+            (State::new(&[1], &[-2]), vec![1]),
+            (State::new(&[-1], &[-2]), vec![0, 1]),
+            (
+                State::new(&[1, 2, -1, -2, -1], &[-1, 2, 1]),
+                vec![7, 9, 10, 0],
+            ),
+        ];
+        for (state, expected) in cases {
+            let suffix = independent_suffix(&state).unwrap();
+            assert_eq!(suffix, expected);
+            assert_eq!(replay(state, &suffix), State::new(&[1], &[2]));
+        }
+    }
+
+    #[test]
+    fn independent_oracle_rejects_wrong_empty_and_swapped_cores() {
+        for state in [
+            State::new(&[], &[2]),
+            State::new(&[1], &[]),
+            State::new(&[2], &[1]),
+            State::new(&[2], &[2]),
+            State::new(&[1, 2], &[2]),
+            State::new(&[3, 1, -3], &[2]),
+            State::new(&[1, -1, 1], &[2]),
+        ] {
+            assert_eq!(independent_suffix(&state), None);
+        }
+    }
+
+    #[test]
+    fn independent_oracle_matches_restricted_bfs_distances() {
+        const MOVES: [u8; 10] = [0, 1, 6, 7, 8, 9, 10, 11, 12, 13];
+        let target = State::new(&[1], &[2]);
+        let mut distances = HashMap::from([(target.clone(), 0usize)]);
+        let mut queue = VecDeque::from([target]);
+        while let Some(state) = queue.pop_front() {
+            let distance = distances[&state];
+            if distance == 4 {
+                continue;
+            }
+            for movement in MOVES {
+                let next = apply_move(&state, movement);
+                if next.max_word_len() <= 9 && !distances.contains_key(&next) {
+                    distances.insert(next.clone(), distance + 1);
+                    queue.push_back(next);
+                }
+            }
+        }
+        assert!(distances.len() > 100);
+        for (state, distance) in distances {
+            let suffix = independent_suffix(&state).unwrap();
+            assert_eq!(suffix.len(), distance, "state={state:?}");
+            assert_eq!(replay(state, &suffix), State::new(&[1], &[2]));
+        }
+    }
+
+    #[test]
+    fn find_any_solves_without_a_target_ball() {
+        let initial = State::new(&[2, 1, -2], &[-1, -2, 1]);
+        let result = hybrid_beam(
+            initial.clone(),
+            &HybridOptions {
+                config: HybridConfig {
+                    beam_width: 1,
+                    macro_depth: 0,
+                    max_word_length: 8,
+                    seed: 0,
+                    mode: SearchMode::FindAny,
+                    target_ball: TargetBallPolicy::Disabled,
+                    max_expanded: 1,
+                    time_limit_millis: None,
+                },
+                manifest_hash: "test".into(),
+                challenge_id: "ac-test".into(),
+                checkpoint: None,
+                resume: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(result.reason, "solved_independent_suffix");
+        assert_eq!(result.closure.as_deref(), Some("independent_suffix"));
+        assert_eq!(
+            replay(initial, result.path.as_ref().unwrap()),
+            State::new(&[1], &[2])
+        );
+    }
+
+    #[test]
+    fn enabled_target_ball_closes_and_oracle_wins_ties() {
+        let base = HybridConfig {
+            beam_width: 1,
+            macro_depth: 0,
+            max_word_length: 8,
+            seed: 0,
+            mode: SearchMode::Target,
+            target_ball: TargetBallPolicy::Enabled(1),
+            max_expanded: 1,
+            time_limit_millis: None,
+        };
+        let options = |config| HybridOptions {
+            config,
+            manifest_hash: "test".into(),
+            challenge_id: "ac-test".into(),
+            checkpoint: None,
+            resume: false,
+        };
+        let target_result = hybrid_beam(State::new(&[-1], &[2]), &options(base.clone())).unwrap();
+        assert_eq!(target_result.reason, "solved_target_ball");
+
+        let tied = hybrid_beam(
+            State::new(&[1], &[2]),
+            &options(HybridConfig {
+                mode: SearchMode::FindAny,
+                ..base
+            }),
+        )
+        .unwrap();
+        assert_eq!(tied.reason, "solved_independent_suffix");
+        assert_eq!(tied.oracle_suffix_length, Some(0));
+    }
+
     #[test]
     fn canonical_symmetries_match() {
         let a = State::new(&[1, 2, 1], &[2, 2, -1]);
@@ -584,7 +796,8 @@ mod tests {
             macro_depth: 1,
             max_word_length: 12,
             seed: 7,
-            target_ball_depth: 0,
+            mode: SearchMode::Target,
+            target_ball: TargetBallPolicy::Enabled(0),
             max_expanded: 100,
             time_limit_millis: None,
         };
@@ -611,7 +824,7 @@ mod tests {
         );
         let mut drifted = options;
         drifted.resume = true;
-        drifted.config.seed += 1;
+        drifted.config.mode = SearchMode::FindAny;
         assert!(
             hybrid_beam(initial, &drifted)
                 .unwrap_err()

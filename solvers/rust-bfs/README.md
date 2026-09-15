@@ -62,6 +62,15 @@ omit the preset and use `--beam-width`, `--macro-depth`,
 `--max-word-length`, `--restarts`, `--seed`, and `--target-ball-depth`.
 `--shorten-window` accepts 6 through 12 (values are clamped to that range).
 
+Use `--mode find-any` to let hybrid beam finish as soon as both ordered
+relators can be reduced independently to `x` and `y` using only inversion and
+conjugation moves. This produces an official atomic suffix and does not claim
+that the complete AC path is globally shortest. In this mode no target ball is
+built by default; explicitly pass `--target-ball-depth N` to enable both U0
+independent-suffix and exact target-ball closure. With `coverage-100`, an
+explicit depth overrides every stage. `find-any` is not supported by
+`exact-bfs`. See [the full requirements](docs/FIND_ANY_MODE.md).
+
 `--jobs N` searches independent challenges concurrently (default `1`). Target
 balls are built once per distinct stage configuration and shared read-only by
 all workers. Certificates, JSONL rows, and diagnostics are buffered per
