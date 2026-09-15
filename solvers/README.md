@@ -9,6 +9,10 @@ The literature survey and engineering comparison of BFS, substitution search,
 RL-guided beam search, learned portals, and ATP methods is maintained in
 [`SEARCH_METHODS.md`](SEARCH_METHODS.md).
 
+The theorem-covered corpus categories, their evidence boundary, and the
+category-aware certificate solver are documented in
+[`AC_TRIVIAL_CATEGORIES.md`](AC_TRIVIAL_CATEGORIES.md).
+
 ## Python quick-coverage solver
 
 Run from the repository root:
