@@ -105,6 +105,7 @@ export function App() {
     }
     if (!cached && !attemptedRecentRestore.current && data) {
       attemptedRecentRestore.current = true;
+      setProblem(RouteSession.create(challenge.challenge_id, initial));
       let cancelled = false;
       restoreRecentSession((challengeId) => {
         const entry = data.challenges.find((item) => item.challenge_id === challengeId);

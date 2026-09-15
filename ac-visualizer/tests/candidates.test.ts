@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveMoveCandidates } from "../src/application/move-candidates";
+import { deriveMoveCandidate, deriveMoveCandidates } from "../src/application/move-candidates";
 import { applyMove, type Presentation } from "../src/domain/ac";
 describe("move candidates", () => {
   const state: Presentation = [
@@ -26,5 +26,18 @@ describe("move candidates", () => {
       .filter((c) => c.rotationInterpretation);
     expect(rotations.map((c) => c.moveId)).toEqual([7, 8]);
     expect(rotations.every((c) => c.lengthDelta === 0 && c.cancellationCount === 1)).toBe(true);
+  });
+  it("uses the same single-move presentation model in route and preview projections", () => {
+    for (const candidate of candidates) {
+      const single = deriveMoveCandidate(state, candidate.moveId);
+      expect(single.label).toBe(candidate.label);
+      expect(single.presentation).toEqual(candidate.presentation);
+    }
+    const multiplied = candidates[2];
+    expect(multiplied.presentation).toMatchObject({
+      kind: "multiplication",
+      topLabel: "r₀",
+      bottomLabel: "r₁",
+    });
   });
 });

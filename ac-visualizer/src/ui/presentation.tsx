@@ -1,8 +1,11 @@
-import type { MoveCandidate } from "../application/move-candidates";
+import type {
+  MoveCandidate,
+  MultiplicationPresentation,
+  PresentedToken,
+} from "../application/move-candidates";
 import {
   MOVES,
   invert,
-  type Generator,
   type MoveId,
   type Presentation,
   type RelatorIndex,
@@ -59,40 +62,16 @@ function RemovedSlot({ dense = false, className = "" }: { dense?: boolean; class
     />
   );
 }
-type ConjugationSlot =
-  Generator | "fill" | "removed" | { readonly value: Generator; readonly introduced: true };
-function conjugationSlotRows(candidate: MoveCandidate) {
-  const r = candidate.targetRelator;
-  const trace = candidate.result.reduction[r];
-  const before: ConjugationSlot[] = ["fill", ...candidate.result.before[r], "fill"];
-  const unreduced: ConjugationSlot[] = trace.sourceTokens.map((token) =>
-    token.source === "conjugator" ? { value: token.value, introduced: true } : token.value,
-  );
-  const after: ConjugationSlot[] = Array.from({ length: before.length }, () => "fill" as const);
-  const resultIndexBySource = new Map(
-    trace.survivingSourceIndices.map((sourceIndex, resultIndex) => [sourceIndex, resultIndex]),
-  );
-  trace.sourceTokens.forEach((token, sourceIndex) => {
-    const resultIndex = resultIndexBySource.get(sourceIndex);
-    if (resultIndex !== undefined)
-      after[sourceIndex] =
-        token.source === "conjugator"
-          ? { value: candidate.result.after[r][resultIndex], introduced: true }
-          : candidate.result.after[r][resultIndex];
-    else if (token.source === "target") after[sourceIndex] = "removed";
-  });
-  return { before, unreduced, after };
-}
 function ConjugationPreviewWord({
   slots,
   dense = false,
 }: {
-  slots: readonly ConjugationSlot[];
+  slots: readonly PresentedToken[];
   dense?: boolean;
 }) {
   const edgeLimit = dense ? 7 : 9;
   const folded = slots.length > edgeLimit * 2;
-  const shown: readonly (ConjugationSlot | "ellipsis")[] = folded
+  const shown: readonly (PresentedToken | "ellipsis")[] = folded
     ? [...slots.slice(0, edgeLimit), "ellipsis", ...slots.slice(-edgeLimit)]
     : slots;
   return (
@@ -100,8 +79,8 @@ function ConjugationPreviewWord({
       className={`conjugation-preview-word ${dense ? "dense" : ""} ${folded ? "folded" : "not-folded"}`}
       aria-label={`${
         slots
-          .filter((value) => value !== "fill" && value !== "removed")
-          .map((value) => (typeof value === "number" ? value : value.value))
+          .filter((value) => value.kind === "token")
+          .map((value) => (value as Extract<PresentedToken, { kind: "token" }>).value)
           .map(generatorText)
           .join(" ") || "1"
       }`}
@@ -111,64 +90,55 @@ function ConjugationPreviewWord({
           <span className={`generator-token token-ellipsis ${dense ? "dense" : ""}`} key="ellipsis">
             …
           </span>
-        ) : value === "fill" ? (
+        ) : value.kind === "fill" ? (
           <span
             className={`generator-token conjugation-fill-slot ${dense ? "dense" : ""}`}
             aria-hidden="true"
             key={`fill-${index}`}
           />
-        ) : value === "removed" ? (
+        ) : value.kind === "removed" ? (
           <RemovedSlot
             dense={dense}
             className="conjugation-removed-slot"
             key={`removed-${index}`}
           />
-        ) : typeof value === "object" ? (
+        ) : (
           <GeneratorToken
             key={`${index}-${value.value}`}
             value={value.value}
-            state="introduced"
+            state={value.state}
             dense={dense}
           />
-        ) : (
-          <GeneratorToken key={`${index}-${value}`} value={value} dense={dense} />
         ),
       )}
     </span>
   );
 }
 function BoundaryOperand({
-  word,
-  cancelling,
+  slots,
   side,
-  introduced = false,
   dense = false,
 }: {
-  word: Word;
-  cancelling: number;
+  slots: readonly PresentedToken[];
   side: "join-target" | "join-appended";
-  introduced?: boolean;
   dense?: boolean;
 }) {
   const limit = 10;
-  const nearBoundary = side === "join-target" ? word.slice(-limit) : word.slice(0, limit);
-  const folded = word.length > limit;
+  const nearBoundary = side === "join-target" ? slots.slice(-limit) : slots.slice(0, limit);
+  const folded = slots.length > limit;
   return (
     <span className={`boundary-operand ${side}`}>
       {folded && side === "join-target" && <span className="token-ellipsis">…</span>}
       {nearBoundary.map((value, index) => {
         const originalIndex =
-          side === "join-target" ? word.length - nearBoundary.length + index : index;
-        const isCancelling =
-          side === "join-target"
-            ? originalIndex >= word.length - cancelling
-            : originalIndex < cancelling;
+          side === "join-target" ? slots.length - nearBoundary.length + index : index;
+        if (value.kind !== "token") return null;
         return (
           <GeneratorToken
             key={originalIndex}
-            value={value}
+            value={value.value}
             dense={dense}
-            state={isCancelling ? "cancelling" : introduced ? "introduced" : "normal"}
+            state={value.state}
           />
         );
       })}
@@ -177,63 +147,35 @@ function BoundaryOperand({
   );
 }
 function BoundaryResult({
-  candidate,
+  model,
   dense = false,
 }: {
-  candidate: MoveCandidate;
+  model: MultiplicationPresentation;
   dense?: boolean;
 }) {
-  const r = candidate.targetRelator;
-  const result = candidate.result.after[r];
-  const trace = candidate.result.reduction[r];
-  const joinIndex = candidate.result.before[r].length - candidate.boundaryCancellationCount;
   const limit = 10;
-  const leftStart = Math.max(0, joinIndex - limit);
-  const rightEnd = Math.min(result.length, joinIndex + limit);
-  const left = result.slice(leftStart, joinIndex);
-  const right = result.slice(joinIndex, rightEnd);
-  const stateAt = (resultIndex: number) =>
-    trace.sourceTokens[trace.survivingSourceIndices[resultIndex]]?.source === "target"
-      ? "normal"
-      : "introduced";
-  const removed = Array.from({ length: candidate.boundaryCancellationCount });
+  const left = model.resultLeft.slice(
+    -limit - model.resultLeft.filter((x) => x.kind === "removed").length,
+  );
+  const right = model.resultRight.slice(
+    0,
+    limit + model.resultRight.filter((x) => x.kind === "removed").length,
+  );
+  const render = (value: PresentedToken, key: string) =>
+    value.kind === "removed" ? (
+      <RemovedSlot dense={dense} className="multiplication-removed-slot" key={key} />
+    ) : value.kind === "token" ? (
+      <GeneratorToken key={key} value={value.value} dense={dense} state={value.state} />
+    ) : null;
   return (
     <span className="boundary-result">
       <span className="result-half left">
-        {leftStart > 0 && <span className="token-ellipsis">…</span>}
-        {left.map((value, index) => (
-          <GeneratorToken
-            key={leftStart + index}
-            value={value}
-            dense={dense}
-            state={stateAt(leftStart + index)}
-          />
-        ))}
-        {removed.map((_, index) => (
-          <RemovedSlot
-            dense={dense}
-            className="multiplication-removed-slot"
-            key={`left-${index}`}
-          />
-        ))}
+        {left.length < model.resultLeft.length && <span className="token-ellipsis">…</span>}
+        {left.map((value, index) => render(value, `left-${index}`))}
       </span>
       <span className="result-half right">
-        {removed.map((_, index) => (
-          <RemovedSlot
-            dense={dense}
-            className="multiplication-removed-slot"
-            key={`right-${index}`}
-          />
-        ))}
-        {right.map((value, index) => (
-          <GeneratorToken
-            key={joinIndex + index}
-            value={value}
-            dense={dense}
-            state={stateAt(joinIndex + index)}
-          />
-        ))}
-        {rightEnd < result.length && <span className="token-ellipsis">…</span>}
+        {right.map((value, index) => render(value, `right-${index}`))}
+        {right.length < model.resultRight.length && <span className="token-ellipsis">…</span>}
       </span>
     </span>
   );
@@ -245,36 +187,18 @@ function MultiplicationJoin({
   candidate: MoveCandidate;
   dense?: boolean;
 }) {
-  const r = candidate.targetRelator,
-    other = r === 0 ? 1 : 0;
-  const target = candidate.result.before[r];
-  const appended = candidate.result.unreduced[r].slice(target.length);
-  const topWord = r === 0 ? target : appended;
-  const bottomWord = r === 1 ? target : appended;
-  const inverseOther = candidate.moveId === 3 || candidate.moveId === 5;
-  const topLabel = inverseOther && other === 0 ? "r₀⁻¹" : "r₀";
-  const bottomLabel = inverseOther && other === 1 ? "r₁⁻¹" : "r₁";
+  const r = candidate.targetRelator;
+  if (candidate.presentation.kind !== "multiplication") return null;
+  const model = candidate.presentation;
   return (
     <div className={`multiplication-join ${dense ? "dense" : ""}`}>
-      <span className="operand-label">{topLabel}</span>
-      <BoundaryOperand
-        word={topWord}
-        cancelling={candidate.boundaryCancellationCount}
-        side={r === 0 ? "join-target" : "join-appended"}
-        introduced={r !== 0}
-        dense={dense}
-      />
-      <span className="operand-label">{bottomLabel}</span>
-      <BoundaryOperand
-        word={bottomWord}
-        cancelling={candidate.boundaryCancellationCount}
-        side={r === 1 ? "join-target" : "join-appended"}
-        introduced={r !== 1}
-        dense={dense}
-      />
+      <span className="operand-label">{model.topLabel}</span>
+      <BoundaryOperand slots={model.top} side={model.topSide} dense={dense} />
+      <span className="operand-label">{model.bottomLabel}</span>
+      <BoundaryOperand slots={model.bottom} side={model.bottomSide} dense={dense} />
       <span className="join-result-label">→ r{r}</span>
-      <BoundaryResult candidate={candidate} dense={dense} />
-      <span className="sr-only">other relator r{other} unchanged</span>
+      <BoundaryResult model={model} dense={dense} />
+      <span className="sr-only">other relator r{model.unchangedRelator} unchanged</span>
     </div>
   );
 }
@@ -349,11 +273,11 @@ export function RelatorSurface({
             <CandidateButton key={c.moveId} candidate={c} {...events}>
               <CandidateTags candidate={c} />
               <small>
-                {c.rotationInterpretation
-                  ? `循环${c.rotationInterpretation.direction === "left" ? "左" : "右"}移`
-                  : "普通共轭"}
+                {c.presentation.kind === "conjugation" && c.presentation.interpretationLabel}
               </small>
-              <ConjugationPreviewWord slots={conjugationSlotRows(c).after} dense />
+              {c.presentation.kind === "conjugation" && (
+                <ConjugationPreviewWord slots={c.presentation.after} dense />
+              )}
             </CandidateButton>
           ))}
         </div>
@@ -397,7 +321,7 @@ export function MovePreview({ candidate }: { candidate: MoveCandidate }) {
         candidate.result.after[r].length,
       ) > 26;
   const conjugationRows =
-    candidate.kind === "conjugation" ? conjugationSlotRows(candidate) : undefined;
+    candidate.presentation.kind === "conjugation" ? candidate.presentation : undefined;
   return (
     <aside
       className={`move-preview ${candidate.kind === "multiplication" ? "multiplication-preview" : "relator-preview"} ${isLong ? "wide-preview" : ""}`}

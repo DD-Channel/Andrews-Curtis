@@ -1,4 +1,5 @@
-import { applyMoveDetailed, MOVES, totalLength, type MoveId } from "../domain/ac";
+import { MOVES, totalLength } from "../domain/ac";
+import { deriveMoveCandidate } from "../application/move-candidates";
 import type { RouteStep } from "../application/route-session";
 import { TokenWord } from "./primitives";
 export function StepChecker({
@@ -15,7 +16,7 @@ export function StepChecker({
   const current = path.find((x) => x.id === selectedId) ?? path.at(-1)!;
   const parent = current.parentId ? path.find((x) => x.id === current.parentId) : undefined;
   const detail =
-    parent && current.move != null ? applyMoveDetailed(parent.state, current.move as MoveId) : null;
+    parent && current.move != null ? deriveMoveCandidate(parent.state, current.move) : null;
   return (
     <div className="checker" role="dialog" aria-modal="true" aria-labelledby="checker-title">
       <button className="close" aria-label="关闭步骤检查器" onClick={onClose}>
@@ -25,14 +26,16 @@ export function StepChecker({
       {detail ? (
         <div className="checker-detail">
           <h4>
-            move {detail.moveId} · {MOVES[detail.moveId]}
+            move {detail.moveId} · {detail.label}
           </h4>
           {(["before", "unreduced", "after"] as const).map((stage) => (
             <div key={stage}>
               <b>{stage}</b>
               <TokenWord
-                word={detail[stage][detail.targetRelator]}
-                trace={stage === "unreduced" ? detail.reduction[detail.targetRelator] : undefined}
+                word={detail.result[stage][detail.targetRelator]}
+                trace={
+                  stage === "unreduced" ? detail.result.reduction[detail.targetRelator] : undefined
+                }
               />
             </div>
           ))}
@@ -45,7 +48,7 @@ export function StepChecker({
           <li key={entry.id} className={entry.id === selectedId ? "active" : ""}>
             <button onClick={() => onSelect(entry.id)}>
               <b>{i === 0 ? "初态" : `move ${entry.move}`}</b>
-              <span>{i === 0 ? "—" : MOVES[entry.move as MoveId]}</span>
+              <span>{i === 0 ? "—" : MOVES[entry.move!]}</span>
               <em>Σ {totalLength(entry.state)}</em>
             </button>
           </li>

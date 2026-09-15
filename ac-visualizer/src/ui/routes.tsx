@@ -1,4 +1,4 @@
-import { deriveMoveCandidates } from "../application/move-candidates";
+import { deriveMoveCandidate } from "../application/move-candidates";
 import type { RouteStep } from "../application/route-session";
 import { EffectBadge, MoveTag, TokenWord, generatorText } from "./primitives";
 export function RouteList({
@@ -19,7 +19,7 @@ export function RouteList({
       {nodes.map((node) => {
         const parent = node.parentId ? byId.get(node.parentId) : undefined;
         const candidate =
-          parent && node.move != null ? deriveMoveCandidates(parent.state)[node.move] : undefined;
+          parent && node.move != null ? deriveMoveCandidate(parent.state, node.move) : undefined;
         const formula = (word: (typeof node.state)[0]) =>
           word.length ? word.map(generatorText).join(" ") : "1";
         const title = `r₀: ${formula(node.state[0])}\nr₁: ${formula(node.state[1])}`;
