@@ -42,6 +42,14 @@ function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
     </span>
   );
 }
+function RemovedSlot({ dense = false, className = "" }: { dense?: boolean; className?: string }) {
+  return (
+    <span
+      className={`generator-token removed-slot ${className} ${dense ? "dense" : ""}`}
+      aria-label="removed token position"
+    />
+  );
+}
 type ConjugationSlot =
   Generator | "fill" | "removed" | { readonly value: Generator; readonly introduced: true };
 function conjugationSlotRows(candidate: MoveCandidate) {
@@ -101,9 +109,9 @@ function ConjugationPreviewWord({
             key={`fill-${index}`}
           />
         ) : value === "removed" ? (
-          <span
-            className={`generator-token conjugation-removed-slot ${dense ? "dense" : ""}`}
-            aria-label="removed token position"
+          <RemovedSlot
+            dense={dense}
+            className="conjugation-removed-slot"
             key={`removed-${index}`}
           />
         ) : typeof value === "object" ? (
@@ -124,11 +132,13 @@ function BoundaryOperand({
   word,
   cancelling,
   side,
+  introduced = false,
   dense = false,
 }: {
   word: Word;
   cancelling: number;
   side: "join-target" | "join-appended";
+  introduced?: boolean;
   dense?: boolean;
 }) {
   const limit = 10;
@@ -149,7 +159,7 @@ function BoundaryOperand({
             key={originalIndex}
             value={value}
             dense={dense}
-            state={isCancelling ? "cancelling" : "normal"}
+            state={isCancelling ? "cancelling" : introduced ? "introduced" : "normal"}
           />
         );
       })}
@@ -166,23 +176,53 @@ function BoundaryResult({
 }) {
   const r = candidate.targetRelator;
   const result = candidate.result.after[r];
+  const trace = candidate.result.reduction[r];
   const joinIndex = candidate.result.before[r].length - candidate.boundaryCancellationCount;
   const limit = 10;
   const leftStart = Math.max(0, joinIndex - limit);
   const rightEnd = Math.min(result.length, joinIndex + limit);
   const left = result.slice(leftStart, joinIndex);
   const right = result.slice(joinIndex, rightEnd);
+  const stateAt = (resultIndex: number) =>
+    trace.sourceTokens[trace.survivingSourceIndices[resultIndex]]?.source === "target"
+      ? "normal"
+      : "introduced";
+  const removed = Array.from({ length: candidate.boundaryCancellationCount });
   return (
     <span className="boundary-result">
       <span className="result-half left">
         {leftStart > 0 && <span className="token-ellipsis">…</span>}
         {left.map((value, index) => (
-          <GeneratorToken key={leftStart + index} value={value} dense={dense} />
+          <GeneratorToken
+            key={leftStart + index}
+            value={value}
+            dense={dense}
+            state={stateAt(leftStart + index)}
+          />
+        ))}
+        {removed.map((_, index) => (
+          <RemovedSlot
+            dense={dense}
+            className="multiplication-removed-slot"
+            key={`left-${index}`}
+          />
         ))}
       </span>
       <span className="result-half right">
+        {removed.map((_, index) => (
+          <RemovedSlot
+            dense={dense}
+            className="multiplication-removed-slot"
+            key={`right-${index}`}
+          />
+        ))}
         {right.map((value, index) => (
-          <GeneratorToken key={joinIndex + index} value={value} dense={dense} />
+          <GeneratorToken
+            key={joinIndex + index}
+            value={value}
+            dense={dense}
+            state={stateAt(joinIndex + index)}
+          />
         ))}
         {rightEnd < result.length && <span className="token-ellipsis">…</span>}
       </span>
@@ -212,6 +252,7 @@ function MultiplicationJoin({
         word={topWord}
         cancelling={candidate.boundaryCancellationCount}
         side={r === 0 ? "join-target" : "join-appended"}
+        introduced={r !== 0}
         dense={dense}
       />
       <span className="operand-label">{bottomLabel}</span>
@@ -219,6 +260,7 @@ function MultiplicationJoin({
         word={bottomWord}
         cancelling={candidate.boundaryCancellationCount}
         side={r === 1 ? "join-target" : "join-appended"}
+        introduced={r !== 1}
         dense={dense}
       />
       <span className="join-result-label">→ r{r}</span>

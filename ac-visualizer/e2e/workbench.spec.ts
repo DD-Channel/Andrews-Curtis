@@ -1,4 +1,47 @@
 import { test, expect } from "@playwright/test";
+test("multiplication status outlines have room in compact and hover views", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("搜索 challenge ID").fill("ac-00005");
+  await page.getByText("ac-00005", { exact: true }).click();
+  const candidate = page.getByRole("button", { name: /^move 3,/ }).first();
+  await candidate.hover();
+  await expect(candidate.locator(".generator-token.introduced").first()).toBeVisible();
+  await expect(page.locator(".move-preview .generator-token.introduced").first()).toBeVisible();
+  for (const token of [
+    candidate.locator(".generator-token.cancelling").first(),
+    page.locator(".move-preview .generator-token.cancelling").first(),
+  ]) {
+    const tokenBox = await token.boundingBox();
+    const rowBox = await token.locator("xpath=..").boundingBox();
+    const outline = Number.parseFloat(
+      await token.evaluate((element) => getComputedStyle(element).outlineWidth),
+    );
+    expect(tokenBox!.y - rowBox!.y).toBeGreaterThanOrEqual(outline);
+    expect(rowBox!.y + rowBox!.height - tokenBox!.y - tokenBox!.height).toBeGreaterThanOrEqual(
+      outline,
+    );
+    expect(
+      await token.locator("xpath=..").evaluate((element) => getComputedStyle(element).overflow),
+    ).toBe("visible");
+    expect(
+      await token.locator("xpath=..").evaluate((element) => getComputedStyle(element).clipPath),
+    ).toContain(`-${outline}px`);
+  }
+  await page.getByPlaceholder("搜索 challenge ID").fill("ac-00236");
+  await page.getByText("ac-00236", { exact: true }).click();
+  const noCancellation = page.getByRole("button", { name: /^move 2,/ }).first();
+  await noCancellation.hover();
+  for (const introduced of [
+    noCancellation.locator(".boundary-result .introduced").first(),
+    page.locator(".move-preview .boundary-result .introduced").first(),
+  ]) {
+    const half = introduced.locator("xpath=..");
+    expect(await half.evaluate((element) => getComputedStyle(element).overflow)).toBe("visible");
+    expect(await half.evaluate((element) => getComputedStyle(element).clipPath)).toMatch(
+      /inset\(-[34]px/,
+    );
+  }
+});
 test("direct moves, branching, checker, export validation, and ring preference", async ({
   page,
 }) => {

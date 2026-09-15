@@ -83,6 +83,31 @@ describe("direct presentation controls", () => {
       container.querySelectorAll(".move-preview .boundary-result .token-ellipsis"),
     ).toHaveLength(2);
   });
+  it("shows multiplication additions and boundary removals in both densities", () => {
+    const state = [
+      [1, 2],
+      [-2, 1],
+    ] as const;
+    const { container } = render(
+      <PresentationWorkbench
+        state={state}
+        candidates={deriveMoveCandidates(state)}
+        hoverPreview={2}
+        ringVisible={false}
+        onPreview={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
+    const compact = container.querySelector('.multiplication-grid [aria-label^="move 2,"]');
+    const preview = container.querySelector(".move-preview .multiplication-join");
+    for (const view of [compact, preview]) {
+      expect(view?.querySelectorAll(".boundary-operand .cancelling")).toHaveLength(2);
+      expect(view?.querySelectorAll(".boundary-operand .introduced")).toHaveLength(1);
+      expect(view?.querySelectorAll(".boundary-result .introduced")).toHaveLength(1);
+      expect(view?.querySelectorAll(".multiplication-removed-slot")).toHaveLength(2);
+    }
+    expect(compact?.querySelectorAll(".multiplication-removed-slot.dense")).toHaveLength(2);
+  });
   it("folds the middle of long conjugation preview rows", () => {
     const state = [[...Array(27).fill(1)], [2]] as const;
     const candidates = deriveMoveCandidates(state);

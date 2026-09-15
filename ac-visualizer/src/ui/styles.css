@@ -277,13 +277,8 @@ button {
   outline-offset: 0;
 }
 .generator-token.cancelling {
-  background-color: color-mix(in srgb, var(--generator-color) 42%, transparent);
-  text-decoration: line-through;
   outline: 4px solid #c52f2f;
   outline-offset: 0;
-}
-.generator-token.cancelling .token-formula {
-  opacity: 0.42;
 }
 .generator-token.surviving {
   box-shadow:
@@ -966,14 +961,14 @@ button {
 .conjugation-fill-slot {
   visibility: hidden;
 }
-.conjugation-removed-slot {
+.removed-slot {
   clip-path: none;
   color: transparent;
   background: transparent;
   border: 2px dashed #747d74;
   box-shadow: none;
 }
-.conjugation-removed-slot.dense {
+.removed-slot.dense {
   border-width: 1px;
 }
 .conjugation-preview-word > .token-ellipsis {
@@ -1089,6 +1084,7 @@ button {
   overflow: hidden;
 }
 .multiplication-join {
+  --effect-outline-size: 4px;
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: auto auto auto;
@@ -1096,6 +1092,7 @@ button {
   row-gap: 5px;
   column-gap: 8px;
   overflow: hidden;
+  padding-inline: var(--effect-outline-size);
 }
 .multiplication-join .operand-label {
   grid-column: 1;
@@ -1116,7 +1113,9 @@ button {
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
+  clip-path: inset(calc(-1 * var(--effect-outline-size)) calc(-1 * var(--effect-outline-size)));
+  padding-block: 4px;
 }
 .multiplication-join .boundary-operand.join-target {
   grid-column: 2;
@@ -1143,13 +1142,15 @@ button {
   grid-template-columns: 1fr 1fr;
   width: 100%;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
+  padding-block: 4px;
 }
 .boundary-result .result-half {
   display: flex;
   align-items: center;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
+  clip-path: inset(calc(-1 * var(--effect-outline-size)) calc(-1 * var(--effect-outline-size)));
 }
 .boundary-result .result-half.left {
   justify-content: flex-end;
@@ -1164,7 +1165,12 @@ button {
   margin: 0;
 }
 .multiplication-join.dense {
+  --effect-outline-size: 3px;
   row-gap: 2px;
+}
+.multiplication-join.dense .boundary-operand,
+.multiplication-join.dense > .boundary-result {
+  padding-block: 3px;
 }
 .multiplication-join.dense .token-ellipsis {
   width: 12px;
