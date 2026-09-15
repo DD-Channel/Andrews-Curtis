@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "snapshot_time": "2026-09-15T16:33:34.934Z",
+  "threshold": {
+    "field": "route_length",
+    "operator": "<",
+    "value": 20
+  },
+  "problems": {
+    "ac": {
+      "solved": 7443,
+      "unsolved": 2672,
+      "remote_shortest_under_threshold": {
+        "count": 90,
+        "by_length": {
+          "8": 2,
+          "10": 1,
+          "11": 2,
+          "13": 5,
+          "14": 22,
+          "15": 21,
+          "16": 17,
+          "17": 7,
+          "18": 10,
+          "19": 3
+        },
+        "by_family": {
+          "akbulut-kirby": 3,
+          "unclassified": 87
+        }
+      },
+      "local_shortest_under_threshold": {
+        "count": 71,
+        "by_length": {
+          "8": 2,
+          "10": 1,
+          "11": 2,
+          "13": 5,
+          "14": 22,
+          "15": 21,
+          "16": 17,
+          "18": 1
+        }
+      },
+      "short_route_coverage": {
+        "both": 71,
+        "remote_only": 19,
+        "local_only": 0
+      }
+    },
+    "stable_ac": {
+      "solved": 7442,
+      "unsolved": 2673,
+      "remote_shortest_under_threshold": {
+        "count": 80,
+        "by_length": {
+          "10": 2,
+          "12": 1,
+          "13": 2,
+          "15": 6,
+          "16": 22,
+          "17": 21,
+          "18": 17,
+          "19": 9
+        },
+        "by_family": {
+          "akbulut-kirby": 3,
+          "unclassified": 77
+        }
+      },
+      "local_shortest_under_threshold": {
+        "count": 70,
+        "by_length": {
+          "10": 2,
+          "12": 1,
+          "13": 2,
+          "15": 5,
+          "16": 22,
+          "17": 21,
+          "18": 17
+        }
+      },
+      "short_route_coverage": {
+        "both": 70,
+        "remote_only": 10,
+        "local_only": 0
+      }
+    }
+  },
+  "initial_total_relator_length_under_threshold": {
+    "ac": {
+      "count": 1089,
+      "solved": 437,
+      "unsolved": 652,
+      "by_length": {
+        "9": {
+          "count": 1,
+          "solved": 1,
+          "unsolved": 0
+        },
+        "11": {
+          "count": 3,
+          "solved": 3,
+          "unsolved": 0
+        },
+        "12": {
+          "count": 2,
+          "solved": 2,
+          "unsolved": 0
+        },
+        "13": {
+          "count": 7,
+          "solved": 4,
+          "unsolved": 3
+        },
+        "14": {
+          "count": 14,
+          "solved": 6,
+          "unsolved": 8
+        },
+        "15": {
+          "count": 92,
+          "solved": 38,
+          "unsolved": 54
+        },
+        "16": {
+          "count": 135,
+          "solved": 54,
+          "unsolved": 81
+        },
+        "17": {
+          "count": 242,
+          "solved": 70,
+          "unsolved": 172
+        },
+        "18": {
+          "count": 214,
+          "solved": 79,
+          "unsolved": 135
+        },
+        "19": {
+          "count": 379,
+          "solved": 180,
+          "unsolved": 199
+        }
+      }
+    },
+    "stable_ac": {
+      "count": 1089,
+      "solved": 437,
+      "unsolved": 652,
+      "by_length": {
+        "9": {
+          "count": 1,
+          "solved": 1,
+          "unsolved": 0
+        },
+        "11": {
+          "count": 3,
+          "solved": 3,
+          "unsolved": 0
+        },
+        "12": {
+          "count": 2,
+          "solved": 2,
+          "unsolved": 0
+        },
+        "13": {
+          "count": 7,
+          "solved": 4,
+          "unsolved": 3
+        },
+        "14": {
+          "count": 14,
+          "solved": 6,
+          "unsolved": 8
+        },
+        "15": {
+          "count": 92,
+          "solved": 38,
+          "unsolved": 54
+        },
+        "16": {
+          "count": 135,
+          "solved": 54,
+          "unsolved": 81
+        },
+        "17": {
+          "count": 242,
+          "solved": 70,
+          "unsolved": 172
+        },
+        "18": {
+          "count": 214,
+          "solved": 79,
+          "unsolved": 135
+        },
+        "19": {
+          "count": 379,
+          "solved": 180,
+          "unsolved": 199
+        }
+      }
+    }
+  }
+}

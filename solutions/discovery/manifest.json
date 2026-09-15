@@ -2,6 +2,8 @@
   "schema_version": 1,
   "submissions": [
     {"file":"submission-782-native-le15.txt","submission_id":"782"},
-    {"file":"submission-846-native-depth16.txt","submission_id":"846"}
+    {"file":"submission-846-native-depth16.txt","submission_id":"846"},
+    {"file":"submission-901-literature-proven-152-ac-sac.txt","submission_id":"901"},
+    {"file":"submission-902-ms-star-n1-n9-12-ac-sac.txt","submission_id":"902"}
   ]
 }

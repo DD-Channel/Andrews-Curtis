@@ -115,16 +115,67 @@ python3 solvers/classification/classify_literature_families.py \
 
 ## 当前榜单快照（不写入生成数据）
 
-本地 API 快照生成于 `2026-09-14T02:50:00Z`。AC 与 Stable AC 的族级计数恰好相同：
+本地 API 快照生成于 `2026-09-15T16:33:34.934Z`。当前族级计数为：
 
-| 标签 | solved | unsolved |
-|---|---:|---:|
-| MS | 183 | 550 |
-| AK | 3 | 9 |
-| unclassified | 7,256 | 2,114 |
+| 问题 | 标签 | solved | unsolved |
+|---|---|---:|---:|
+| AC | MS | 183 | 550 |
+| AC | AK | 3 | 9 |
+| AC | unclassified | 7,257 | 2,113 |
+| Stable AC | MS | 183 | 550 |
+| Stable AC | AK | 3 | 9 |
+| Stable AC | unclassified | 7,256 | 2,114 |
 
 这是可变的比赛状态，不属于冻结分类数据。尤其是“solved”只表示已有有效 certificate，
 不改变题目的来源族。
+
+### 当前最短路线 `<20` 的分布
+
+这里的 `<20` 首先指 SAIR 快照中的远端 `best_length < 20`，不是初始关系词长度。
+统计直接读取 Web 数据适配器生成的 `challenges.json`、`solutions.json` 和
+`presentations.json`，因此与筛选表显示的本地/远端最短路径使用同一数据语义。
+
+| 路线长度 | AC | Stable AC |
+|---:|---:|---:|
+| 8 | 2 | 0 |
+| 10 | 1 | 2 |
+| 11 | 2 | 0 |
+| 12 | 0 | 1 |
+| 13 | 5 | 2 |
+| 14 | 22 | 0 |
+| 15 | 21 | 6 |
+| 16 | 17 | 22 |
+| 17 | 7 | 21 |
+| 18 | 10 | 17 |
+| 19 | 3 | 9 |
+| **合计** | **90** | **80** |
+
+按当前机器题族，AC 的 90 题由 3 个 AK 和 87 个 unclassified 构成；Stable AC 的
+80 题由 3 个 AK 和 77 个 unclassified 构成，没有 MS。仓库本地路线覆盖其中
+AC 71 题、Stable AC 70 题，分别还有 19 和 10 个远端短解尚未收录；不存在本地
+`<20` 而远端最短长度不在 `<20` 的记录。
+
+若 `<20` 指的是**初始总关系长**，则 AC 与 Stable AC 各有 1,089 题：437 solved、
+652 unsolved。按初始总关系长的 `(总数 / solved / unsolved)` 分布为：
+
+| 初始总关系长 | 数量 / solved / unsolved |
+|---:|---:|
+| 9 | 1 / 1 / 0 |
+| 11 | 3 / 3 / 0 |
+| 12 | 2 / 2 / 0 |
+| 13 | 7 / 4 / 3 |
+| 14 | 14 / 6 / 8 |
+| 15 | 92 / 38 / 54 |
+| 16 | 135 / 54 / 81 |
+| 17 | 242 / 70 / 172 |
+| 18 | 214 / 79 / 135 |
+| 19 | 379 / 180 / 199 |
+
+完整机器可读结果见 `solution-status-lt20.json`。在 Web 数据刷新和生成后复现：
+
+```sh
+python3 solvers/classification/analyze_solution_status.py
+```
 
 ## 产物与复现
 
