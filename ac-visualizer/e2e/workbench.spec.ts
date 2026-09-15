@@ -1,4 +1,17 @@
 import { test, expect } from "@playwright/test";
+test("known routes populate step undo and redo history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("搜索 challenge ID").fill("ac-00236");
+  await page.getByText("ac-00236", { exact: true }).click();
+  await page.locator(".known button").first().click();
+  await expect(page.locator(".route-list > button")).toHaveCount(16);
+  await expect(page.getByRole("button", { name: "撤销" })).toBeEnabled();
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".route-list > button")).toHaveCount(15);
+  await expect(page.getByRole("button", { name: "重做" })).toBeEnabled();
+  await page.getByRole("button", { name: "重做" }).click();
+  await expect(page.locator(".route-list > button")).toHaveCount(16);
+});
 test("multiplication status outlines have room in compact and hover views", async ({ page }) => {
   await page.goto("/");
   await page.getByPlaceholder("搜索 challenge ID").fill("ac-00005");

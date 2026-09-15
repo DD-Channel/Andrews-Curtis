@@ -72,6 +72,41 @@ export function addMove(ws: Workspace, move: number): Workspace {
     updatedAt: new Date().toISOString(),
   };
 }
+export function addMoves(ws: Workspace, moves: readonly number[]) {
+  const stepIds: string[] = [];
+  let workspace = ws;
+  for (const move of moves) {
+    workspace = addMove(workspace, move);
+    stepIds.push(workspace.selectedId);
+  }
+  return { workspace, stepIds };
+}
+export function removeStep(ws: Workspace, nodeId: string) {
+  const node = ws.nodes[nodeId];
+  if (!node || node.parentId === null) throw new RangeError("cannot remove root or missing step");
+  if (Object.values(ws.nodes).some((candidate) => candidate.parentId === nodeId))
+    throw new RangeError("cannot remove a step with children");
+  const { [nodeId]: removed, ...nodes } = ws.nodes;
+  return {
+    workspace: {
+      ...ws,
+      nodes,
+      selectedId: node.parentId,
+      updatedAt: new Date().toISOString(),
+    },
+    step: removed,
+  };
+}
+export function restoreStep(ws: Workspace, step: RouteNode): Workspace {
+  if (ws.nodes[step.id] || !step.parentId || !ws.nodes[step.parentId])
+    throw new RangeError("cannot restore step without its parent");
+  return {
+    ...ws,
+    nodes: { ...ws.nodes, [step.id]: step },
+    selectedId: step.id,
+    updatedAt: new Date().toISOString(),
+  };
+}
 export function pathTo(ws: Workspace, nodeId = ws.selectedId) {
   const nodes: RouteNode[] = [];
   let node = ws.nodes[nodeId];

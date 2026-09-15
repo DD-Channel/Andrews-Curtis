@@ -5,7 +5,17 @@ import { asPresentation, exponentSums, isTarget, totalLength, type MoveId } from
 import { exportSubmission, parseSubmission } from "../domain/submission";
 import { loadData, type PreparedSolution } from "../data/runtime";
 import { saveWorkspace } from "../workspace/db";
-import { addMove, createWorkspace, movesTo, pathTo, type Workspace } from "../workspace/model";
+import {
+  addMove,
+  addMoves,
+  createWorkspace,
+  movesTo,
+  pathTo,
+  removeStep,
+  restoreStep,
+  type RouteNode,
+  type Workspace,
+} from "../workspace/model";
 import { PresentationWorkbench } from "./presentation";
 import { RouteList } from "./routes";
 import { StepChecker } from "./checker";
@@ -24,7 +34,7 @@ export function App() {
     [selected, setSelected] = useState("ac-00001");
   const [ws, setWs] = useState<Workspace | null>(null),
     [history, setHistory] = useState<string[]>([]),
-    [future, setFuture] = useState<string[]>([]),
+    [future, setFuture] = useState<RouteNode[]>([]),
     [showChecker, setShowChecker] = useState(false),
     [notice, setNotice] = useState("");
   const [hovered, setHovered] = useState<MoveId | null>(null),
@@ -101,33 +111,33 @@ export function App() {
     candidates = useMemo(() => (node ? deriveMoveCandidates(node.state) : []), [node]);
   function selectNode(id: string) {
     if (!ws || id === ws.selectedId) return;
-    setHistory((x) => [...x, ws.selectedId]);
-    setFuture([]);
     setHovered(null);
     setWs({ ...ws, selectedId: id });
   }
   function apply(id: MoveId) {
     if (!ws || challenge?.move_spec_version !== "ac-r2-v1") return;
-    setHistory((x) => [...x, ws.selectedId]);
+    const next = addMove(ws, id);
+    setHistory((x) => [...x, next.selectedId]);
     setFuture([]);
-    setWs(addMove(ws, id));
+    setWs(next);
     setHovered(null);
   }
   function undo() {
     if (!ws || !history.length) return;
     const id = history.at(-1)!;
-    setFuture((x) => [ws.selectedId, ...x]);
+    const { workspace, step } = removeStep(ws, id);
+    setFuture((x) => [step, ...x]);
     setHistory((x) => x.slice(0, -1));
     setHovered(null);
-    setWs({ ...ws, selectedId: id });
+    setWs(workspace);
   }
   function redo() {
     if (!ws || !future.length) return;
-    const id = future[0];
-    setHistory((x) => [...x, ws.selectedId]);
+    const step = future[0];
+    setHistory((x) => [...x, step.id]);
     setFuture((x) => x.slice(1));
     setHovered(null);
-    setWs({ ...ws, selectedId: id });
+    setWs(restoreStep(ws, step));
   }
   async function importTxt(file: File) {
     if (!challenge || !initial) return;
@@ -143,19 +153,22 @@ export function App() {
     for (const m of record.moves) {
       if (!Number.isInteger(m) || m < 0 || m > 13)
         return setNotice(`第 ${record.lineNumber} 行含无效 move`);
-      next = addMove(next, m);
     }
+    const built = addMoves(next, record.moves);
+    next = built.workspace;
     setWs(next);
-    setHistory([]);
+    setHistory(built.stepIds);
     setFuture([]);
     setNotice(`已导入 ${record.moves.length} 步候选分支`);
   }
   function useSolution(solution: PreparedSolution) {
     if (!initial || !Array.isArray(solution.moves)) return;
-    let next = createWorkspace(selected, initial, `${selected} / ${solution.file}`);
-    for (const m of solution.moves as number[]) next = addMove(next, m);
-    setWs(next);
-    setHistory([]);
+    const built = addMoves(
+      createWorkspace(selected, initial, `${selected} / ${solution.file}`),
+      solution.moves as number[],
+    );
+    setWs(built.workspace);
+    setHistory(built.stepIds);
     setFuture([]);
   }
   function validateAndExport() {
