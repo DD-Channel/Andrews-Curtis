@@ -49,6 +49,41 @@ describe("direct presentation controls", () => {
     expect(apply).toHaveBeenCalledWith(2);
     expect(apply).toHaveBeenCalledTimes(1);
   });
+  it("omits inversion length badges and labels multiplication cancellations", () => {
+    const state = [
+      [1, 2],
+      [-2, 1],
+    ] as const;
+    const { container } = render(
+      <PresentationWorkbench
+        state={state}
+        candidates={deriveMoveCandidates(state)}
+        hoverPreview={2}
+        ringVisible={false}
+        onPreview={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelector('[aria-label^="move 0,"] .candidate-tags .effect-badge'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label^="move 2,"] .candidate-tags .cancellation-badge')
+        ?.textContent,
+    ).toBe("消去 1 对");
+    expect(container.querySelector(".move-preview .cancellation-badge")?.textContent).toBe(
+      "消去 1 对",
+    );
+    const zeroBadge = container.querySelector(
+      '[aria-label^="move 3,"] .candidate-tags .cancellation-badge',
+    );
+    expect(zeroBadge?.textContent).toBe("消去 0 对");
+    expect(zeroBadge?.className).toContain("no-cancellations");
+    expect(
+      container.querySelector('[aria-label^="move 2,"] .candidate-tags .cancellation-badge')
+        ?.className,
+    ).toContain("has-cancellations");
+  });
   it("expands long hover previews to the wide variant", () => {
     const state = [[...Array(27).fill(1)], [2]] as const;
     const candidates = deriveMoveCandidates(state);

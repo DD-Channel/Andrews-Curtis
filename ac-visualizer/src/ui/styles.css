@@ -751,6 +751,20 @@ button {
   gap: 4px;
   white-space: nowrap;
 }
+.cancellation-badge {
+  width: max-content;
+  padding: 2px 6px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+}
+.cancellation-badge.no-cancellations {
+  background: var(--effect-same);
+}
+.cancellation-badge.has-cancellations {
+  background: var(--effect-shorter);
+}
 .move-tag {
   color: white;
   padding: 2px 6px;

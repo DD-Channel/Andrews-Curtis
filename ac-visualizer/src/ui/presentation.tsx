@@ -38,7 +38,16 @@ function CandidateTags({ candidate }: { candidate: MoveCandidate }) {
   return (
     <span className="candidate-tags">
       <MoveTag moveId={candidate.moveId} kind={candidate.kind} />
-      <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+      {candidate.kind !== "inversion" && (
+        <EffectBadge effect={candidate.effect} delta={candidate.lengthDelta} />
+      )}
+      {candidate.kind === "multiplication" && (
+        <span
+          className={`cancellation-badge ${candidate.cancellationCount > 0 ? "has-cancellations" : "no-cancellations"}`}
+        >
+          消去 {candidate.cancellationCount} 对
+        </span>
+      )}
     </span>
   );
 }
