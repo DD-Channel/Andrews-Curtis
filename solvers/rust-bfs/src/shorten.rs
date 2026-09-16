@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::state::{INVERSE_MOVE, State, apply_move, replay};
+use crate::target_table::TargetTable;
 
 pub fn cancel_adjacent(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(path.len());
@@ -96,6 +97,31 @@ pub fn shorten_path(initial: &State, input: &[u8], max_window: usize, max_word: 
     path
 }
 
+/// Replace a suffix by an exact shortest suffix from a complete target table.
+///
+/// This proves optimality only for the replacement suffix, not for the
+/// retained prefix or the complete path.
+pub fn shorten_with_target_table(initial: &State, input: &[u8], table: &TargetTable) -> Vec<u8> {
+    let mut best = input.to_vec();
+    let mut state = initial.clone();
+    for prefix_length in 0..=input.len() {
+        if let Some(suffix) = table.suffix(&state)
+            && prefix_length + suffix.len() < best.len()
+        {
+            best = input[..prefix_length]
+                .iter()
+                .copied()
+                .chain(suffix)
+                .collect();
+        }
+        if let Some(&movement) = input.get(prefix_length) {
+            state = apply_move(&state, movement);
+        }
+    }
+    debug_assert_eq!(replay(initial.clone(), &best), State::new(&[1], &[2]));
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +132,15 @@ mod tests {
         let short = shorten_path(&s, &p, 6, 20);
         assert!(short.len() < p.len());
         assert_eq!(replay(s.clone(), &short), replay(s, &p));
+    }
+
+    #[test]
+    fn target_table_replaces_a_nonoptimal_suffix() {
+        let target = State::new(&[1], &[2]);
+        let table = TargetTable::build_complete(2);
+        let input = [6, 7];
+        let short = shorten_with_target_table(&target, &input, &table);
+        assert!(short.is_empty());
+        assert_eq!(replay(target, &short), State::new(&[1], &[2]));
     }
 }

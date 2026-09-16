@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "snapshot_time": "2026-09-15T16:33:34.934Z",
+  "snapshot_time": "2026-09-16T06:08:56.654Z",
   "threshold": {
     "field": "route_length",
     "operator": "<",
@@ -30,7 +30,7 @@
         }
       },
       "local_shortest_under_threshold": {
-        "count": 71,
+        "count": 76,
         "by_length": {
           "8": 2,
           "10": 1,
@@ -39,12 +39,14 @@
           "14": 22,
           "15": 21,
           "16": 17,
-          "18": 1
+          "17": 1,
+          "18": 2,
+          "19": 3
         }
       },
       "short_route_coverage": {
-        "both": 71,
-        "remote_only": 19,
+        "both": 76,
+        "remote_only": 14,
         "local_only": 0
       }
     },

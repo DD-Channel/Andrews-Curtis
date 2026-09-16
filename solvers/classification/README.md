@@ -115,7 +115,7 @@ python3 solvers/classification/classify_literature_families.py \
 
 ## 当前榜单快照（不写入生成数据）
 
-本地 API 快照生成于 `2026-09-15T16:33:34.934Z`。当前族级计数为：
+本地 API 快照生成于 `2026-09-16T06:08:56.654Z`。当前族级计数为：
 
 | 问题 | 标签 | solved | unsolved |
 |---|---|---:|---:|

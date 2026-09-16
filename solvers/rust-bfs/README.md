@@ -36,6 +36,26 @@ only when the run did not report `LengthBound`, `NodeBudget`, or `TimeBudget`.
 Native output is never trusted directly; replay it with the official Python
 verifier before use.
 
+## Certificate shortening
+
+Existing AC TXT certificates can be shortened without changing their exact
+ordered endpoints. The batch tool first cancels adjacent inverse moves, checks
+every prefix against a complete exact target table, and then applies the listed
+local bidirectional-BFS window passes in order:
+
+```sh
+solvers/rust-bfs/target/release/shorten-certificates \
+  --manifest competition/tools/verifier/data/manifest.json \
+  --input solutions/discovery/input.txt \
+  --target-table runs/target-tables/target-d7-complete.bin.zst \
+  --windows 6,7 --output runs/submissions/input-shortened.txt
+```
+
+Each target-table replacement has an exact shortest suffix, but neither the
+retained prefix nor the complete shortened certificate is thereby proven
+globally shortest. Always replay the resulting TXT with the official Python
+verifier.
+
 ## Hybrid coverage search
 
 `hybrid-beam` performs certificate-producing cyclic substitutions. Every
